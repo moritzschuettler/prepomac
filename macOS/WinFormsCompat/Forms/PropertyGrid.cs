@@ -539,6 +539,7 @@ namespace System.Windows.Forms
                 SetStyle(ControlStyles.Selectable, false);
             }
             internal override bool PaintsItself { get { return true; } }
+            internal override Control ContextMenuOwner { get { return _grid; } }
             protected override void OnPaint(PaintEventArgs e)
             {
                 Graphics g = e.Graphics;
@@ -759,6 +760,7 @@ namespace System.Windows.Forms
 
         // Mouse
         internal override bool CanSelectOnClick { get { return true; } }
+        internal override Control ContextMenuOwner { get { return _grid; } }
         private PropertyGridEntry EntryAt(int y)
         {
             int index = (y + _scroll.OffsetY) / RowHeight;

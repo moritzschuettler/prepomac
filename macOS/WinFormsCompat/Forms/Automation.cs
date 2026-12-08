@@ -6,6 +6,7 @@
 //   snapshotall <prefix>             renders every open form to <prefix>_<n>_<name>.png
 //   menu <Item/Sub item/...>         clicks a menu item of the main form by the texts of the items
 //   click <name or text>             clicks a button, check box or tool strip item of the active form
+//   rightclick <name> [x y]         clicks the right button on the innermost control at a point of a control
 //   set <name> <text>                sets the text of a control of the active form
 //   select <name> <index>            selects an item of a combo box or list box
 //   file <path|path...>              answers the next file or folder dialog with the paths (no path cancels it)
@@ -171,6 +172,29 @@ namespace System.Windows.Forms
                     case "log":
                         Console.Error.WriteLine("[automation] " + argument);
                         break;
+                    case "rightclick":
+                        {
+                            // rightclick <control> [x y]: a right click on the innermost control at a client point
+                            string[] a = argument.Split(' ');
+                            Control control = Find(ActiveForm(), a[0]);
+                            if (control == null) throw new InvalidOperationException("No control " + a[0]);
+                            System.Drawing.Point p = a.Length > 2 ? new System.Drawing.Point(int.Parse(a[1]), int.Parse(a[2]))
+                                                   : new System.Drawing.Point(control.Width / 2, control.Height / 2);
+                            for (Control child = control.GetChildAtPoint(p, GetChildAtPointSkip.Invisible); child != null;
+                                 child = control.GetChildAtPoint(p, GetChildAtPointSkip.Invisible))
+                            {
+                                p = new System.Drawing.Point(p.X - child.Left, p.Y - child.Top);
+                                control = child;
+                            }
+                            control.HandleMouseDown(new MouseEventArgs(MouseButtons.Right, 1, p.X, p.Y, 0));
+                            control.HandleMouseUp(new MouseEventArgs(MouseButtons.Right, 1, p.X, p.Y, 0), true);
+                            ContextMenuStrip menu = null;
+                            for (Control c = control; c != null && menu == null; c = c.Parent) menu = c.ContextMenuStrip;
+                            Console.Error.WriteLine("[automation] right click on " + control.GetType().Name + " " + control.Name +
+                                                    ": menu " + (menu == null ? "none" : menu.Name + (menu.Visible ? " open" : " closed") +
+                                                    " [" + string.Join(", ", menu.Items.Cast<ToolStripItem>().Select(i => i.Text)) + "]"));
+                            break;
+                        }
                     case "cellclick":
                     case "cell":
                         {

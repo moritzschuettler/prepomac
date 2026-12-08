@@ -1186,6 +1186,8 @@ namespace System.Windows.Forms
         }
 
         // Context menu
+        // The control whose context menu opens for a part that has none of its own
+        internal virtual Control ContextMenuOwner { get { return null; } }
         internal void ShowContextMenu(Point clientLocation)
         {
             if (_contextMenuStrip != null) _contextMenuStrip.Show(this, clientLocation);
@@ -1376,7 +1378,17 @@ namespace System.Windows.Forms
                 OnClick(e);
                 OnMouseClick(e);
             }
-            if (e.Button == MouseButtons.Right && inside && _contextMenuStrip != null) ShowContextMenu(e.Location);
+            if (e.Button == MouseButtons.Right && inside)
+            {
+                if (_contextMenuStrip != null) ShowContextMenu(e.Location);
+                else
+                {
+                    // As in Windows, where a part of a composite control passes WM_CONTEXTMENU on to its parent
+                    Control owner = ContextMenuOwner;
+                    if (owner != null && owner._contextMenuStrip != null)
+                        owner.ShowContextMenu(owner.PointToClient(PointToScreen(e.Location)));
+                }
+            }
             _mouseDownInside = false;
         }
         // Controls whose Avalonia visual raises Click (buttons) do not take the click from the mouse up
