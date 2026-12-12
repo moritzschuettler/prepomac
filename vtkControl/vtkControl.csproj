@@ -98,14 +98,10 @@
     <Compile Include="Native\Widgets\VtkNativeViewFont.cs" />
     <Compile Include="Native\Widgets\VtkNativeValueLabel.cs" />
     <Compile Include="Native\VtkNativeView.cs" />
-    <Compile Include="Native\vtkControl.NativeView.cs">
-      <SubType>UserControl</SubType>
-    </Compile>
+    <Compile Include="Native\vtkControl.NativeView.cs" />
     <Compile Include="Native\Geometry\VtkNativeMethods.Geometry.cs" />
     <Compile Include="Native\Geometry\VtkNativeView.Geometry.cs" />
-    <Compile Include="Native\Geometry\vtkControl.NativeGeometry.cs">
-      <SubType>UserControl</SubType>
-    </Compile>
+    <Compile Include="Native\Geometry\vtkControl.NativeGeometry.cs" />
     <Compile Include="Native\Geometry\VtkNativeClear.cs" />
     <Compile Include="Native\Geometry\VtkNativeLayer.cs" />
     <Compile Include="Native\Geometry\VtkNativeSectionView.cs" />
@@ -117,19 +113,13 @@
     <Compile Include="Native\Geometry\VtkNativeSymbolParameters.cs" />
     <Compile Include="Native\Selection\VtkNativeMethods.Selection.cs" />
     <Compile Include="Native\Selection\VtkNativeView.Selection.cs" />
-    <Compile Include="Native\Widgets\vtkControl.NativeWidgets.cs">
-      <SubType>UserControl</SubType>
-    </Compile>
+    <Compile Include="Native\Widgets\vtkControl.NativeWidgets.cs" />
     <Compile Include="Native\Widgets\VtkNativeInput.cs" />
     <Compile Include="Native\Widgets\VtkNativeInteractionSettings.cs" />
     <Compile Include="Native\Selection\VtkNativeClosestCell.cs" />
     <Compile Include="Native\Selection\VtkNativeHighlightStyle.cs" />
-    <Compile Include="Native\Selection\vtkControl.NativeIds.cs">
-      <SubType>UserControl</SubType>
-    </Compile>
-    <Compile Include="Native\Selection\vtkControl.NativeHighlight.cs">
-      <SubType>UserControl</SubType>
-    </Compile>
+    <Compile Include="Native\Selection\vtkControl.NativeIds.cs" />
+    <Compile Include="Native\Selection\vtkControl.NativeHighlight.cs" />
     <Compile Include="Native\Widgets\VtkNativeMethods.Widgets.cs" />
     <Compile Include="Native\Widgets\VtkNativeNavigation.cs" />
     <Compile Include="Native\Widgets\VtkNativeNavigationTarget.cs" />
