@@ -8,6 +8,16 @@
 #include <vtkCellType.h>
 #include <vtk_verdict.h>
 
+// The verdict functions are in the namespace vtkverdict when VTK was built with its own copy of the library and in
+// verdict when it was built against an external one, as the VTK of Homebrew is on some systems
+namespace verdict {}
+namespace vtkverdict {}
+namespace vtknVerdict
+{
+    using namespace verdict;
+    using namespace vtkverdict;
+}
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -130,13 +140,13 @@ namespace
             }
             else if (face.size() == 3)
             {
-                value = metric == VTKN_QUALITY_MINIMUM_ANGLE ? vtkverdict::tri_minimum_angle(3, facePoints)
-                                                             : vtkverdict::tri_maximum_angle(3, facePoints);
+                value = metric == VTKN_QUALITY_MINIMUM_ANGLE ? vtknVerdict::tri_minimum_angle(3, facePoints)
+                                                             : vtknVerdict::tri_maximum_angle(3, facePoints);
             }
             else
             {
-                value = metric == VTKN_QUALITY_MINIMUM_ANGLE ? vtkverdict::quad_minimum_angle(4, facePoints)
-                                                             : vtkverdict::quad_maximum_angle(4, facePoints);
+                value = metric == VTKN_QUALITY_MINIMUM_ANGLE ? vtknVerdict::quad_minimum_angle(4, facePoints)
+                                                             : vtknVerdict::quad_maximum_angle(4, facePoints);
             }
             found = true;
             result = metric == VTKN_QUALITY_MINIMUM_ANGLE ? std::min(result, value) : std::max(result, value);
@@ -151,7 +161,7 @@ namespace
         const int exodusOrder[6] = { 0, 2, 1, 3, 5, 4 };
         Point exodusCorners[6];
         for (int i = 0; i < 6; i++) std::copy(corners[exodusOrder[i]], corners[exodusOrder[i]] + 3, exodusCorners[i]);
-        return vtkverdict::wedge_scaled_jacobian(6, exodusCorners);
+        return vtknVerdict::wedge_scaled_jacobian(6, exodusCorners);
     }
 
     double GetVerdictMetric(int32_t metric, int cellType, const Point* corners)
@@ -161,34 +171,34 @@ namespace
             case VTKN_QUALITY_SCALED_JACOBIAN:
                 switch (cellType)
                 {
-                    case VTK_TRIANGLE: return vtkverdict::tri_scaled_jacobian(3, corners);
-                    case VTK_QUAD: return vtkverdict::quad_scaled_jacobian(4, corners);
-                    case VTK_TETRA: return vtkverdict::tet_scaled_jacobian(4, corners);
-                    case VTK_HEXAHEDRON: return vtkverdict::hex_scaled_jacobian(8, corners);
+                    case VTK_TRIANGLE: return vtknVerdict::tri_scaled_jacobian(3, corners);
+                    case VTK_QUAD: return vtknVerdict::quad_scaled_jacobian(4, corners);
+                    case VTK_TETRA: return vtknVerdict::tet_scaled_jacobian(4, corners);
+                    case VTK_HEXAHEDRON: return vtknVerdict::hex_scaled_jacobian(8, corners);
                     case VTK_WEDGE: return GetWedgeScaledJacobian(corners);
-                    case VTK_PYRAMID: return vtkverdict::pyramid_scaled_jacobian(5, corners);
+                    case VTK_PYRAMID: return vtknVerdict::pyramid_scaled_jacobian(5, corners);
                     default: return NotDefined;
                 }
             case VTKN_QUALITY_ASPECT_RATIO:
                 switch (cellType)
                 {
-                    case VTK_TRIANGLE: return vtkverdict::tri_aspect_ratio(3, corners);
-                    case VTK_QUAD: return vtkverdict::quad_aspect_ratio(4, corners);
-                    case VTK_TETRA: return vtkverdict::tet_aspect_ratio(4, corners);
+                    case VTK_TRIANGLE: return vtknVerdict::tri_aspect_ratio(3, corners);
+                    case VTK_QUAD: return vtknVerdict::quad_aspect_ratio(4, corners);
+                    case VTK_TETRA: return vtknVerdict::tet_aspect_ratio(4, corners);
                     default: return NotDefined;
                 }
             case VTKN_QUALITY_SKEW:
                 switch (cellType)
                 {
-                    case VTK_QUAD: return vtkverdict::quad_skew(4, corners);
-                    case VTK_HEXAHEDRON: return vtkverdict::hex_skew(8, corners);
+                    case VTK_QUAD: return vtknVerdict::quad_skew(4, corners);
+                    case VTK_HEXAHEDRON: return vtknVerdict::hex_skew(8, corners);
                     default: return NotDefined;
                 }
             case VTKN_QUALITY_TAPER:
                 switch (cellType)
                 {
-                    case VTK_QUAD: return vtkverdict::quad_taper(4, corners);
-                    case VTK_HEXAHEDRON: return vtkverdict::hex_taper(8, corners);
+                    case VTK_QUAD: return vtknVerdict::quad_taper(4, corners);
+                    case VTK_HEXAHEDRON: return vtknVerdict::hex_taper(8, corners);
                     default: return NotDefined;
                 }
             default: throw Error(VTKN_ERROR_INVALID_ARGUMENT, "The metric is not one of vtkn_quality_metric.");
