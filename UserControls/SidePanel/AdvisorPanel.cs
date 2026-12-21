@@ -162,14 +162,18 @@ namespace UserControls
             //
             if (_currentPageNode.Value.AssociatedView != viewType)
             {
-                for (LinkedListNode<PanelPage> page = _pages.First; page != null; page = page.Next)
+                // The next page of the new view first, so that a step that changes the view - meshing, an import -
+                // leads on to the page that follows it; without one, the first page of that view
+                LinkedListNode<PanelPage> found = null;
+                for (LinkedListNode<PanelPage> page = _currentPageNode.Next; page != null && found == null; page = page.Next)
                 {
-                    if (page.Value.AssociatedView == viewType)
-                    {
-                        _currentPageNode = page;
-                        break;
-                    }
+                    if (page.Value.AssociatedView == viewType) found = page;
                 }
+                for (LinkedListNode<PanelPage> page = _pages.First; page != null && found == null; page = page.Next)
+                {
+                    if (page.Value.AssociatedView == viewType) found = page;
+                }
+                if (found != null) _currentPageNode = found;
             }
             //
             ShowCurrentPage();

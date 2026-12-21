@@ -6713,7 +6713,11 @@ namespace PrePoMax
         }
         internal void tsmiAdvisorShell_Click(object sender, EventArgs e)
         {
-            if (!_controller.ModelInitialized) return;
+            if (!_controller.ModelInitialized)
+            {
+                MessageBoxes.ShowInfo("The advisor needs a model. Create one with File - New first.", "Shell Meshing Advisor");
+                return;
+            }
             bool show = _advisorShellPanel == null || _visibleSidePanel != _advisorShellPanel;
             if (show)
             {

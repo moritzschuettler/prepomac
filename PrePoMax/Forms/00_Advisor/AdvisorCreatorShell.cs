@@ -25,6 +25,7 @@ namespace PrePoMax
             advisorControl.AddPage(MakeTheShell(frmMain));
             advisorControl.AddPage(PartitionTheFaces(frmMain));
             advisorControl.AddPage(MeshTheShell(frmMain));
+            advisorControl.AddPage(ExportTheSkin(frmMain));
             advisorControl.AddPage(SkinOfAComplexPart(frmMain));
             advisorControl.AddPage(LayupAndAnalysis(frmMain));
             advisorControl.AddPage(Continue(frmMain));
@@ -47,7 +48,7 @@ namespace PrePoMax
                      "A thin walled part - a tube, a frame, a sheet metal part - is meshed best as a shell: far fewer " +
                      "elements than a solid mesh and a better answer in bending.",
                      "The steps are: import, clean the solid, make the shell, partition its faces and mesh; for a part with " +
-                     "many small faces the skin page replaces the partitioning. Every link " +
+                     "many small faces the skin pages replace the partitioning. Every link " +
                      "opens the command of the menu it names; Edit - Edit History takes a step back.",
                      "Select Next to continue.");
             return page;
@@ -69,7 +70,8 @@ namespace PrePoMax
             PanelPage page = NewPage("shell_clean_solid", "Clean the Solid");
             AddLabel(page, "Small features cost many small elements and seldom change the answer. Remove them while the " +
                      "part is still a solid.",
-                     "Parts that belong together are joined into one body first.");
+                     "A part made of several bodies is joined into one body first. A part with one body needs " +
+                     "nothing here, and the link does nothing.");
             AddLink(page, "1 Fuse bodies", Menu(frmMain, "Geometry", "Fuse Bodies"));
             AddLabel(page, "Defeature closes holes, fillets and pockets. Select every face of the feature: a blind hole " +
                      "needs its bottom as well as its wall. Hold Shift to add a face; a click without Shift starts the " +
@@ -121,35 +123,44 @@ namespace PrePoMax
             AddLink(page, "3 Create the mesh", frmMain.tsmiCreateMesh_Click);
             AddLabel(page, "Every line of the part is kept by the mesh. Where two lines lie closer together than the " +
                      "shell is thick, the elements between them are slivers and the solver stops with 'nonpositive " +
-                     "jacobian'. The next page shows the way around the lines.");
+                     "jacobian'. The next two pages show the way around the lines.");
+            return page;
+        }
+        private static PanelPage ExportTheSkin(FrmMain frmMain)
+        {
+            PanelPage page = NewPage("shell_export_skin", "Export the Skin");
+            page.AssociatedView = ViewType.Model;
+            AddLabel(page, "A mesh without slivers needs nothing more: select Layup and Analysis in the contents.",
+                     "A part with hundreds of small faces is meshed more reliably without its CAD lines. The shell is " +
+                     "turned into a skin of triangles, and the skin gets new lines only where it has a real edge.",
+                     "For this the mesh has to be made of linear triangles: recombine algorithm None in the shell " +
+                     "gmsh item and second order off in the meshing parameters. Export it as a .stl file - choose " +
+                     "the file format in the dialog - and import the file again. It comes as a new geometry part; " +
+                     "hide the CAD parts.");
+            AddLink(page, "1 Export the mesh as .stl", Menu(frmMain, "File", "Export", "Mesh"));
+            AddLink(page, "2 Import the .stl file", frmMain.tsmiImportFile_Click);
             return page;
         }
         private static PanelPage SkinOfAComplexPart(FrmMain frmMain)
         {
             PanelPage page = NewPage("shell_skin", "Skin of a Complex Part");
-            AddLabel(page, "A part with hundreds of small faces is meshed more reliably without its CAD lines. The " +
-                     "shell is turned into a skin of triangles, and the skin gets new lines only where it has a " +
-                     "real edge.",
-                     "Mesh the shell with linear triangles first: recombine algorithm None, second order off. Then " +
-                     "export this mesh as a .stl file and import the file again as geometry.");
-            AddLink(page, "1 Export the mesh as .stl", Menu(frmMain, "File", "Export", "Mesh"));
-            AddLink(page, "2 Import the .stl file", frmMain.tsmiImportFile_Click);
-            AddLabel(page, "Find model edges by angle draws the new lines; 30 degrees is a good start.");
-            AddLink(page, "3 Find model edges by angle", Menu(frmMain, "Geometry", "Stl Part", "Find Model Edges by Angle"));
+            AddLabel(page, "The imported skin has lines only where it has an edge. Find model edges by angle draws " +
+                     "them again with another angle; 30 degrees is a good start.");
+            AddLink(page, "1 Find model edges by angle", Menu(frmMain, "Geometry", "Stl Part", "Find Model Edges by Angle"));
             AddLabel(page, "Delete the faces that are smaller than about 1 mm2: they are the rest of small features and " +
                      "the source of sliver elements. A closed skin counts as a solid; deleting a face makes it a shell.");
-            AddLink(page, "4 Delete part faces", Menu(frmMain, "Geometry", "Stl Part", "Delete Part Faces"));
+            AddLink(page, "2 Delete part faces", Menu(frmMain, "Geometry", "Stl Part", "Delete Part Faces"));
             AddLabel(page, "Mesh the skin with a mesh setup item of the type shell MMG and meshing parameters with " +
                      "second order on. The mesh is made of triangles.");
-            AddLink(page, "5 Create a mesh setup item", Menu(frmMain, "Mesh", "Mesh Setup Item", "Create"));
-            AddLink(page, "6 Create the mesh", frmMain.tsmiCreateMesh_Click);
+            AddLink(page, "3 Create a mesh setup item", Menu(frmMain, "Mesh", "Mesh Setup Item", "Create"));
+            AddLink(page, "4 Create the mesh", frmMain.tsmiCreateMesh_Click);
             return page;
         }
         private static PanelPage LayupAndAnalysis(FrmMain frmMain)
         {
             PanelPage page = NewPage("shell_layup", "Layup and Analysis");
             page.AssociatedView = ViewType.Model;
-            AddLabel(page, "A laminate is a shell section of the type composite: one row for every layer with its " +
+            AddLabel(page, "A laminate is a section of the type Composite Shell Section: one row for every layer with its " +
                      "thickness, material and angle. It needs the element types S6 and S8R and a material " +
                      "orientation, which gives the direction of the angle 0.");
             AddLink(page, "1 Create a section", Menu(frmMain, "Property", "Section", "Create"));
