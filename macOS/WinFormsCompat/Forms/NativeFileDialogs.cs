@@ -30,6 +30,9 @@ namespace System.Windows.Forms
             //
             Task<string[]> task = Pick(provider, dialog);
             Application.RunModal(() => task.IsCompleted);
+            // The panel stays behind when it closes and keeps the main thread busy; it is still fading out now
+            MacPanels.ReleaseClosedPanels();
+            Avalonia.Threading.DispatcherTimer.RunOnce(() => MacPanels.ReleaseClosedPanels(), TimeSpan.FromSeconds(1));
             string[] paths = task.IsCompletedSuccessfully ? task.Result : null;
             if (paths == null || paths.Length == 0) return DialogResult.Cancel;
             return Accept(dialog, paths);

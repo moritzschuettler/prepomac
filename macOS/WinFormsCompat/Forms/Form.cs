@@ -992,6 +992,7 @@ namespace System.Windows.Forms
             AC.Window ownerWindow = owner ?? _owner?._window;
             if (ownerWindow != null && ownerWindow.IsVisible && !_modal) _window.Show(ownerWindow);
             else if (!_modal) _window.Show();
+            if (!_modal) NativeMenuBridge.Attach(this, _window);
             if (_windowState != FormWindowState.Normal) _window.WindowState = ToAvalonia(_windowState);
             if (!_shown)
             {

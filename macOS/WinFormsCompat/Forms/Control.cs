@@ -855,6 +855,12 @@ namespace System.Windows.Forms
                 int x = c._bounds.X, y = c._bounds.Y, w = c._bounds.Width, h = c._bounds.Height;
                 bool left = (a & AnchorStyles.Left) != 0, right = (a & AnchorStyles.Right) != 0;
                 bool top = (a & AnchorStyles.Top) != 0, bottom = (a & AnchorStyles.Bottom) != 0;
+                // A label that sizes itself keeps the size of its text: its far anchor does not stretch or cut it
+                if (c._autoSize && c is Label)
+                {
+                    if (left) right = false;
+                    if (top) bottom = false;
+                }
                 if (left && right)
                 {
                     x = display.Left + c.AnchorLeft;
@@ -1435,6 +1441,8 @@ namespace System.Windows.Forms
             }
             OnParentChanged(EventArgs.Empty);
             if (_font == null) UpdateNativeFont();
+            // A label that sizes itself was measured with the default font until it got the font of its parent
+            if (_font == null && _autoSize && parent != null && this is Label) AdjustAutoSize();
             if (_foreColor.IsEmpty || _backColor.IsEmpty) UpdateNativeColors();
         }
         internal void RaiseControlAdded(Control c) { OnControlAdded(new ControlEventArgs(c)); }

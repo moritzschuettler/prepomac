@@ -8,6 +8,12 @@
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepBndLib.hxx>
 #include <BRepGProp.hxx>
+#include <NCollection_DataMap.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
+#include <atomic>
+#include <thread>
+#include <algorithm>
+#include <functional>
 #include <BRepLProp_SLProps.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
 #include <BRepTools.hxx>
@@ -118,10 +124,88 @@ namespace ngm
             std::string _label;
         };
 
+        // The exact box and the area of a face are expensive on a free form surface, and so are the volume and the
+        // area of a body. Nothing of it depends on anything else, so all of it is computed side by side before the
+        // file is written. The box of a shell or a solid is the box of its faces.
+        struct Properties
+        {
+            GProp_GProps props;
+            bool done = false;
+        };
+        NCollection_DataMap<TopoDS_Shape, Bnd_Box, TopTools_ShapeMapHasher> faceBoxes;
+        std::vector<Properties> solidVolumes, solidSurfaces, shellSurfaces, faceSurfaces;
+        void Precompute(const ShapeMaps& maps)
+        {
+            int faceCount = maps.faces.Extent();
+            std::vector<Bnd_Box> boxes(faceCount);
+            solidVolumes.assign(maps.solids.Extent(), Properties());
+            solidSurfaces.assign(maps.solids.Extent(), Properties());
+            shellSurfaces.assign(maps.shells.Extent(), Properties());
+            faceSurfaces.assign(faceCount, Properties());
+            // The bodies first: one of them takes as long as all of its faces
+            std::vector<std::function<void()>> tasks;
+            for (int i = 0; i < maps.solids.Extent(); i++)
+            {
+                tasks.push_back([&maps, i]() { BRepGProp::VolumeProperties(maps.solids(i + 1), solidVolumes[i].props); solidVolumes[i].done = true; });
+                tasks.push_back([&maps, i]() { BRepGProp::SurfaceProperties(maps.solids(i + 1), solidSurfaces[i].props); solidSurfaces[i].done = true; });
+            }
+            for (int i = 0; i < maps.shells.Extent(); i++)
+                tasks.push_back([&maps, i]() { BRepGProp::SurfaceProperties(maps.shells(i + 1), shellSurfaces[i].props); shellSurfaces[i].done = true; });
+            for (int i = 0; i < faceCount; i++)
+            {
+                tasks.push_back([&maps, i]() { BRepGProp::SurfaceProperties(maps.faces(i + 1), faceSurfaces[i].props); faceSurfaces[i].done = true; });
+                tasks.push_back([&maps, &boxes, i]() { BRepBndLib::AddOptimal(maps.faces(i + 1), boxes[i], false, false); });
+            }
+            //
+            int count = (int)tasks.size();
+            std::atomic<int> next(0);
+            unsigned threadCount = std::max(1u, std::min(std::thread::hardware_concurrency(), (unsigned)count));
+            std::vector<std::thread> threads;
+            for (unsigned t = 0; t < threadCount; t++)
+            {
+                threads.emplace_back([&]()
+                {
+                    for (int i = next++; i < count; i = next++)
+                    {
+                        // What fails here is computed again where it is written, and fails there as it always did
+                        try { tasks[i](); }
+                        catch (...) { }
+                    }
+                });
+            }
+            for (std::thread& thread : threads) thread.join();
+            //
+            faceBoxes.Clear();
+            for (int i = 0; i < faceCount; i++) faceBoxes.Bind(maps.faces(i + 1), boxes[i]);
+        }
+        GProp_GProps Cached(const std::vector<Properties>& cache, int id, const TopoDS_Shape& shape, bool volume)
+        {
+            if (id >= 1 && id <= (int)cache.size() && cache[id - 1].done) return cache[id - 1].props;
+            GProp_GProps props;
+            if (volume) BRepGProp::VolumeProperties(shape, props);
+            else BRepGProp::SurfaceProperties(shape, props);
+            return props;
+        }
         std::vector<double> BoundingBox(const TopoDS_Shape& shape)
         {
             Bnd_Box box;
-            BRepBndLib::AddOptimal(shape, box, false, false);
+            bool fromFaces = false;
+            if (shape.ShapeType() == TopAbs_SOLID || shape.ShapeType() == TopAbs_SHELL || shape.ShapeType() == TopAbs_FACE)
+            {
+                fromFaces = true;
+                for (TopExp_Explorer ex(shape, TopAbs_FACE); ex.More() && fromFaces; ex.Next())
+                {
+                    const Bnd_Box* faceBox = faceBoxes.Seek(ex.Current());
+                    if (faceBox == nullptr) fromFaces = false;
+                    else if (!faceBox->IsVoid()) box.Add(*faceBox);
+                }
+                if (fromFaces && box.IsVoid()) fromFaces = false;
+            }
+            if (!fromFaces)
+            {
+                box.SetVoid();
+                BRepBndLib::AddOptimal(shape, box, false, false);
+            }
             if (box.IsVoid()) return {};
             double xmin, ymin, zmin, xmax, ymax, zmax;
             box.Get(xmin, ymin, zmin, xmax, ymax, zmax);
@@ -146,10 +230,8 @@ namespace ngm
         void WriteSolid(std::ostream& out, const TopoDS_Shape& solid, int id, const ShapeMaps& maps)
         {
             EntityWriter w(out, "Solid", id);
-            GProp_GProps volume;
-            BRepGProp::VolumeProperties(solid, volume);
-            GProp_GProps surface;
-            BRepGProp::SurfaceProperties(solid, surface);
+            GProp_GProps volume = Cached(solidVolumes, id, solid, true);
+            GProp_GProps surface = Cached(solidSurfaces, id, solid, false);
             w.Number("volume", std::fabs(volume.Mass()));
             w.Number("surface_area", surface.Mass());
             w.Numbers("center_of_mass", Point(volume.CentreOfMass()));
@@ -166,8 +248,7 @@ namespace ngm
         void WriteShell(std::ostream& out, const TopoDS_Shape& shell, int id, const ShapeMaps& maps)
         {
             EntityWriter w(out, "Shell", id);
-            GProp_GProps surface;
-            BRepGProp::SurfaceProperties(shell, surface);
+            GProp_GProps surface = Cached(shellSurfaces, id, shell, false);
             w.Number("area", surface.Mass());
             w.Numbers("centroid", Point(surface.CentreOfMass()));
             w.Numbers("bounding_box", BoundingBox(shell));
@@ -198,8 +279,7 @@ namespace ngm
             GeomAbs_SurfaceType type = surface.GetType();
             w.Text("type", FaceTypeName(type));
             w.Text("orientation", OrientationName(face.Orientation()));
-            GProp_GProps props;
-            BRepGProp::SurfaceProperties(face, props);
+            GProp_GProps props = Cached(faceSurfaces, id, face, false);
             w.Number("area", props.Mass());
             w.Numbers("centroid", Point(props.CentreOfMass()));
             w.Numbers("bounding_box", BoundingBox(face));
@@ -414,6 +494,7 @@ namespace ngm
         }
         //
         ShapeMaps maps(shape);
+        Precompute(maps);
         TopTools_IndexedDataMapOfShapeListOfShape edgeFaces;
         TopExp::MapShapesAndAncestors(shape, TopAbs_EDGE, TopAbs_FACE, edgeFaces);
         // Edges that lie inside a face

@@ -13,6 +13,8 @@ namespace System.Windows.Forms
     {
         public override void Initialize()
         {
+            // The name macOS shows in the menu bar and in the application menu
+            Name = "PrePoMax";
             RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Light;
             Styles.Add(new SimpleTheme());
             Styles.Add(WinFormsCompat.Native.WinFormsStyles.Create());

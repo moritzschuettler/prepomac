@@ -17,6 +17,7 @@
 //   cellclick <grid> <row> <column>  clicks a cell of a data grid view (the column by its name or header text)
 //   cell <grid> <row> <column> <text> sets the value of a cell as an edit does
 //   selectrow <grid> <text>          selects the row of a data grid view or the item of a list view with the text
+//   drag <name> <button> x1 y1 x2 y2 [steps]  drags the mouse over a control and reports the time of the moves
 //   log <text>                       writes the text to the output
 //   close                            closes the main form as its close button does
 //   quit                             ends the application at once
@@ -193,6 +194,33 @@ namespace System.Windows.Forms
                             Console.Error.WriteLine("[automation] right click on " + control.GetType().Name + " " + control.Name +
                                                     ": menu " + (menu == null ? "none" : menu.Name + (menu.Visible ? " open" : " closed") +
                                                     " [" + string.Join(", ", menu.Items.Cast<ToolStripItem>().Select(i => i.Text)) + "]"));
+                            break;
+                        }
+                    case "drag":
+                        {
+                            // drag <control> <left|middle|right|none> x1 y1 x2 y2 [steps]: presses the button, moves in
+                            // steps and releases it, and reports how long the control took to handle the moves
+                            string[] a = argument.Split(' ');
+                            Control control = Find(ActiveForm(), a[0]);
+                            if (control == null) throw new InvalidOperationException("No control " + a[0]);
+                            MouseButtons button = (MouseButtons)Enum.Parse(typeof(MouseButtons), a[1], true);
+                            int x1 = int.Parse(a[2]), y1 = int.Parse(a[3]), x2 = int.Parse(a[4]), y2 = int.Parse(a[5]);
+                            int steps = a.Length > 6 ? int.Parse(a[6]) : 30;
+                            if (button != MouseButtons.None) control.HandleMouseDown(new MouseEventArgs(button, 1, x1, y1, 0));
+                            var watch = System.Diagnostics.Stopwatch.StartNew();
+                            double slowest = 0;
+                            for (int i = 1; i <= steps; i++)
+                            {
+                                double before = watch.Elapsed.TotalMilliseconds;
+                                control.HandleMouseMove(new MouseEventArgs(button, 0, x1 + (x2 - x1) * i / steps,
+                                                                           y1 + (y2 - y1) * i / steps, 0));
+                                slowest = Math.Max(slowest, watch.Elapsed.TotalMilliseconds - before);
+                            }
+                            double total = watch.Elapsed.TotalMilliseconds;
+                            if (button != MouseButtons.None) control.HandleMouseUp(new MouseEventArgs(button, 1, x2, y2, 0), true);
+                            Console.Error.WriteLine(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                                "[automation] drag {0}: {1} moves in {2:0.0} ms, {3:0.00} ms each, slowest {4:0.0} ms",
+                                button, steps, total, total / steps, slowest));
                             break;
                         }
                     case "cellclick":
@@ -412,6 +440,11 @@ namespace System.Windows.Forms
             if (control is Button b) { b.PerformClick(); return; }
             if (control is CheckBox c) { c.Checked = !c.Checked; return; }
             if (control is RadioButton r) { r.PerformClick(); return; }
+            if (control is LinkLabel link)
+            {
+                link.HandleMouseUp(new MouseEventArgs(MouseButtons.Left, 1, 1, 1, 0), true);
+                return;
+            }
             // Tool strip items
             foreach (ToolStrip strip in FindAll(form).OfType<ToolStrip>())
             {

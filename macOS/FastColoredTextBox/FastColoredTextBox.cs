@@ -459,8 +459,26 @@ namespace FastColoredTextBoxNS
         private Color _currentLineColor = Color.Transparent;
         private Color _selectionColor = Color.Blue;
 
+        // The editor draws nothing without its theme: the theme of the application has no template for it
+        private static bool _themeLoaded;
+        private static void EnsureTheme()
+        {
+            if (_themeLoaded || Avalonia.Application.Current == null) return;
+            _themeLoaded = true;
+            try
+            {
+                Avalonia.Application.Current.Styles.Add(
+                    new Avalonia.Markup.Xaml.Styling.StyleInclude(new Uri("avares://AvaloniaEdit/"))
+                    { Source = new Uri("avares://AvaloniaEdit/Themes/Simple/AvaloniaEdit.xaml") });
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine("The theme of the text editor could not be loaded: " + ex.Message);
+            }
+        }
         public FastColoredTextBox()
         {
+            EnsureTheme();
             Bookmarks = new Bookmarks(this);
             _selection = new Range(this);
             HotkeysMapping = HotkeysMapping.CreateDefault();
