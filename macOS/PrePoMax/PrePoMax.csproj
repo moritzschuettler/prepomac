@@ -449,6 +449,7 @@
     <Compile Include="$(RepoRoot)PrePoMax\Forms\00_Common\ViewUnitSystem.cs" />
     <Compile Include="$(RepoRoot)PrePoMax\Forms\00_Advisor\AdvisorCreator.cs" />
     <Compile Include="$(RepoRoot)PrePoMax\Forms\00_Advisor\AdvisorCreatorComposites.cs" />
+    <Compile Include="$(RepoRoot)PrePoMax\Forms\00_Advisor\AdvisorCreatorShell.cs" />
     <Compile Include="$(RepoRoot)PrePoMax\Forms\00_Parameters\FrmEquationParameters.cs" />
     <Compile Include="$(RepoRoot)PrePoMax\Forms\00_Parameters\FrmEquationParameters.Designer.cs" />
     <Compile Include="$(RepoRoot)PrePoMax\Forms\00_Parameters\ViewEquationParameter.cs" />

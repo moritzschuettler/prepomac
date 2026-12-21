@@ -10735,6 +10735,10 @@ namespace PrePoMax
             }
             _form.WriteDataToOutput("Defeature finished: " + totalRemoved + " faces were removed from " +
                                     changedParts + " of the " + faceCountsBefore.Count + " selected parts.");
+            // The output window is easy to miss, and the faces stay selected as if the command had worked
+            if (totalRemoved == 0 && faceCountsBefore.Count > 0)
+                MessageBoxes.ShowWarning("Defeature removed nothing. A feature is only closed when every one of its " +
+                                         "faces is selected: a blind hole needs its bottom face as well as its wall.");
         }
         /// <summary>
         /// Makes the picked faces of CAD parts one across the edges they share where they lie on one surface, which
@@ -23971,6 +23975,8 @@ namespace PrePoMax
         }
         public CoordinateSystem[] GetAllResultCoordinateSystems()
         {
+            // The menu of the results is open without results too
+            if (_allResults?.CurrentResult?.Mesh?.CoordinateSystems == null) return new CoordinateSystem[0];
             return _allResults.CurrentResult.Mesh.CoordinateSystems.Values.ToArray();
         }
         public void HideResultCoordinateSystems(string[] coordinateSystemNames)

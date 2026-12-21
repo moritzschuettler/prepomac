@@ -83,6 +83,8 @@ namespace PrePoMax
         // Composites Fiber Modeler menu items
         private ToolStripMenuItem tsmiCompositeLayup;
         private ToolStripMenuItem tsmiHelpAdvisorComposites;
+        private AdvisorPanel _advisorShellPanel;
+        private ToolStripMenuItem tsmiHelpAdvisorShell;
         private SidePanelsState _sidePanelsState;
         private SidePanelsState _pendingSidePanelsState;
         private Rpc.RpcServer _automationServer;
@@ -3087,6 +3089,7 @@ namespace PrePoMax
             _visibleSidePanel = null;
             tsmiSidePanelAdvisor.Checked = false;
             tsmiHelpAdvisor.Checked = false;
+            if (tsmiHelpAdvisorShell != null) tsmiHelpAdvisorShell.Checked = false;
             tsmiPythonScriptEditor.Checked = false;
             tsmiXYPlotPanel.Checked = false;
             // Update vtk control size
@@ -6612,6 +6615,10 @@ namespace PrePoMax
             if (helpMenu is ToolStripMenuItem help)
             {
                 help.DropDownItems.Insert(help.DropDownItems.IndexOf(tsmiHelpAdvisor) + 1, tsmiHelpAdvisorComposites);
+                // The shell meshing advisor
+                tsmiHelpAdvisorShell = new ToolStripMenuItem("Shell Meshing Advisor", null, tsmiAdvisorShell_Click);
+                tsmiHelpAdvisorShell.Name = "tsmiHelpAdvisorShell";
+                help.DropDownItems.Insert(help.DropDownItems.IndexOf(tsmiHelpAdvisorComposites) + 1, tsmiHelpAdvisorShell);
                 help.DropDownItems.Insert(help.DropDownItems.IndexOf(tsmiAbout) + 1,
                                           new ToolStripMenuItem("About Composites", null, tsmiAboutComposites_Click));
             }
@@ -6703,6 +6710,25 @@ namespace PrePoMax
             }
             else HideSidePanel();
             tsmiHelpAdvisorComposites.Checked = show;
+        }
+        internal void tsmiAdvisorShell_Click(object sender, EventArgs e)
+        {
+            if (!_controller.ModelInitialized) return;
+            bool show = _advisorShellPanel == null || _visibleSidePanel != _advisorShellPanel;
+            if (show)
+            {
+                if (_advisorShellPanel == null)
+                {
+                    _advisorShellPanel = AdvisorCreatorShell.CreatePanel(this);
+                    _advisorShellPanel.StateChanged += SidePanel_StateChanged;
+                }
+                ShowSidePanel(_advisorShellPanel, 0.2, 100, 300, true);
+                // The check marks of the advisor belong to the advisor, which the last page of this one opens
+                tsmiSidePanelAdvisor.Checked = false;
+                tsmiHelpAdvisor.Checked = false;
+            }
+            else HideSidePanel();
+            tsmiHelpAdvisorShell.Checked = show;
         }
         private void tsmiAboutComposites_Click(object sender, EventArgs e)
         {
