@@ -101,7 +101,7 @@ mit den richtigen Randkanten neu erzeugen.
 
 - Importieren. Das Teil kommt direkt als Schale; „Convert Solid to Shell“ und der Umweg über STL entfallen.
 - Ein Warnzeichen am Teil bedeutet freie Kanten: **Geometry → Analyze** zeigt, wo eine Naht offen ist.
-- Meshing parameters: Elements per curve 0,1, Second order an.
+- Meshing parameters: Elements per curvature 0,1, Second order an.
 - Shell gmsh: Recombine algorithm Blossom. Auf vierseitigen Rohrflächen können die Transfinite-Optionen
   an bleiben; schlägt das Netz fehl, alle drei ausschalten.
 - Elementtyp S8R, dann Lagenaufbau und Rechnung wie in `Anleitung-Schalenmodell.md`, Schritt 7 und 8.

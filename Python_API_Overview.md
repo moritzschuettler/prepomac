@@ -1086,6 +1086,13 @@ A shell has no volume and a sweep builds its volume mesh itself, so neither take
 `recombine_min_quality` is shown and taken only while `algorithm_recombine` is not `None`, and
 `transfinite_angle_deg` only while `transfinite_three_sided` is not `No` or `transfinite_four_sided` is `True`, or,
 for `shell_gmsh` and `sweep_mesh`, `transfinite_submapped` is `True`.
+`merge_faces` belongs to `shell_gmsh` and is `False` by default. It meshes the faces that join at less than
+`merge_angle_deg` (20 by default, above 0 and below 90) as one surface each, in regions that are discs and no larger
+than `merge_max_size` (0, the default, stands for 36 maximum element sizes), so that the edges inside a region carry no
+nodes; the edges of one boundary between two regions are meshed as one curve. An edge with a local mesh size stays an
+edge of the mesh. No face is structured while it is on, `QuadDominant` recombines as `Blossom`, and the nodes of a
+region lie on the mesh gmsh flattens the region from, not exactly on the CAD faces. `merge_angle_deg` and
+`merge_max_size` are shown and taken only while `merge_faces` is `True`.
 `transfinite_submapped` belongs to `shell_gmsh` and `sweep_mesh` and is `True` by default, like `transfinite_four_sided`; an item
 read from a file written before the setting existed has it `False`. It meshes as a structured grid every face whose
 vertices are all ends, sides or corners by the interior angle of the face there: an end
@@ -1346,7 +1353,7 @@ polar face the counts fixed on its sides do not allow is meshed as an ordinary p
 | Item | Settings |
 | --- | --- |
 | `tetrahedral_gmsh` | `algorithm_2d`, `algorithm_3d`, `recombine_min_quality`, `algorithm_recombine`, `transfinite_three_sided`, `transfinite_four_sided`, `transfinite_angle_deg`, `optimize_first_order_solid`, `optimize_high_order` |
-| `shell_gmsh` | `algorithm_2d`, `recombine_min_quality`, `algorithm_recombine`, `transfinite_three_sided`, `transfinite_four_sided`, `transfinite_submapped`, `transfinite_angle_deg`, `optimize_first_order_shell` |
+| `shell_gmsh` | `algorithm_2d`, `recombine_min_quality`, `algorithm_recombine`, `transfinite_three_sided`, `transfinite_four_sided`, `transfinite_submapped`, `transfinite_angle_deg`, `optimize_first_order_shell`, `merge_faces`, `merge_angle_deg`, `merge_max_size` |
 | `transfinite_mesh` | `allow_pyramid_elements`, `algorithm_2d`, `algorithm_3d`, `recombine`, `transfinite_angle_deg`, `transfinite_three_sided` (`Polar` caps the five-faced cells with the grid gmsh collapses at one corner and fills them with wedges and hexahedra; `Mapped` meshes the caps as three blocks of quads and, recombined, the cells by hexahedra only) |
 | `sweep_mesh` | `number_of_global_smooth_steps`, `algorithm_2d` (a gmsh algorithm, or `QuadWild`: QuadWild meshes the source surfaces with quadrilaterals and chooses the element count of every source edge that no edge mesh size, other sweep block or neighbouring part fixes), `recombine_min_quality`, `algorithm_recombine`, `transfinite_three_sided`, `transfinite_four_sided`, `transfinite_submapped`, `transfinite_angle_deg`, `optimize_first_order_shell`, `elements_per_layer`, `quad_wild_flow_profile`, `quad_wild_alpha`, `quad_wild_smooth`, `symmetry` (`Automatic` or `Off`, see `add_sweep_mesh`). gmsh meshes the walls whichever mesher meshes the sources, so the recombination and optimisation settings apply with either `algorithm_2d`; as in the dialog, the `quad_wild_*` settings are used only with `algorithm_2d='QuadWild'`, refused naming `algorithm_2d` otherwise and left out of `get_settings` |
 

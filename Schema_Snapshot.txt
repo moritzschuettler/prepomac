@@ -910,6 +910,9 @@ F 2117.15 System.Int32 _numberOfThreads
 F 2117.16 System.Boolean _transfiniteSubmapped
 T 2118 class CaeMesh.RevolveMesh
 T 2119 class CaeMesh.ShellGmsh
+F 2119.900 System.Boolean _mergeFaces
+F 2119.901 System.Double _mergeAngleDeg
+F 2119.902 System.Double _mergeMaxSize
 T 2120 class CaeMesh.SweepMesh
 F 2120.0 #2114 _sourceType
 F 2120.1 System.Int32 _numberOfGlobalSmoothSteps

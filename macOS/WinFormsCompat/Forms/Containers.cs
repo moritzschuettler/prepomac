@@ -30,6 +30,11 @@ namespace System.Windows.Forms
         {
             _panel1 = new SplitterPanel(this);
             _panel2 = new SplitterPanel(this);
+            // The container shows the split cursor over the gap between the panels, and it hears of the mouse
+            // only there. A panel without a cursor of its own would inherit that cursor, and keep it for as
+            // long as the mouse stays inside the panel.
+            _panel1.Cursor = Cursors.Default;
+            _panel2.Cursor = Cursors.Default;
             Controls.Add(_panel1);
             Controls.Add(_panel2);
             SetStyle(ControlStyles.Selectable, false);

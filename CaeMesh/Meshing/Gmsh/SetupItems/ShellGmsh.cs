@@ -23,9 +23,36 @@ namespace CaeMesh
     public class ShellGmsh : GmshSetupItem
     {
         // Variables                                                                                                                
-        
+        // The faces that join smoothly are meshed as one surface (GmshFaceMerger)
+        [PmxKey(900)] private bool _mergeFaces;
+        [PmxKey(901)] private double _mergeAngleDeg;
+        [PmxKey(902)] private double _mergeMaxSize;
+
 
         // Properties                                                                                                               
+        public const double DefaultMergeAngleDeg = 20;
+        // The size of a region when none is given, in maximum element sizes
+        public const double MergeSizeInElementSizes = 36;
+        public bool MergeFaces { get { return _mergeFaces; } set { _mergeFaces = value; } }
+        public double MergeAngleDeg
+        {
+            get { return _mergeAngleDeg > 0 ? _mergeAngleDeg : DefaultMergeAngleDeg; }
+            set
+            {
+                if (value <= 0 || value >= 90) throw new CaeException("The merge angle must be larger than 0 and smaller than 90°.");
+                _mergeAngleDeg = value;
+            }
+        }
+        // 0 stands for the automatic size
+        public double MergeMaxSize
+        {
+            get { return _mergeMaxSize; }
+            set
+            {
+                if (value < 0) throw new CaeException("The merge region size must not be negative.");
+                _mergeMaxSize = value;
+            }
+        }
 
 
         // Constructors                                                                                                             
@@ -46,6 +73,12 @@ namespace CaeMesh
             {
                 switch (entry.Name)
                 {
+                    case "_mergeFaces":
+                        _mergeFaces = (bool)entry.Value; break;
+                    case "_mergeAngleDeg":
+                        _mergeAngleDeg = (double)entry.Value; break;
+                    case "_mergeMaxSize":
+                        _mergeMaxSize = (double)entry.Value; break;
                     default:
                         break;
                 }
@@ -57,10 +90,16 @@ namespace CaeMesh
         public override void Reset()
         {
             base.Reset();
+            _mergeFaces = false;
+            _mergeAngleDeg = DefaultMergeAngleDeg;
+            _mergeMaxSize = 0;
         }
         public void CopyFrom(ShellGmsh shellGmsh)
         {
             base.CopyFrom(shellGmsh);
+            _mergeFaces = shellGmsh._mergeFaces;
+            _mergeAngleDeg = shellGmsh._mergeAngleDeg;
+            _mergeMaxSize = shellGmsh._mergeMaxSize;
         }
     }
 }

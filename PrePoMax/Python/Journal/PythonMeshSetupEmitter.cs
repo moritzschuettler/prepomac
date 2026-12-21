@@ -156,6 +156,13 @@ namespace PrePoMax.Python.Journal
                 AddSurfaceGmshValues(arguments, shellGmsh);
                 arguments.Add("optimize_first_order_shell=" +
                               PythonValueFormatter.Text(shellGmsh.OptimizeFirstOrderShell.ToString()));
+                // The angle and the size are written only while the item merges the faces, as the API takes them
+                arguments.Add("merge_faces=" + PythonValueFormatter.Format(shellGmsh.MergeFaces));
+                if (shellGmsh.MergeFaces)
+                {
+                    arguments.Add("merge_angle_deg=" + PythonValueFormatter.Number(shellGmsh.MergeAngleDeg));
+                    arguments.Add("merge_max_size=" + PythonValueFormatter.Number(shellGmsh.MergeMaxSize));
+                }
                 return "shell_gmsh";
             }
             if (item is NetgenMesh netgenMesh)

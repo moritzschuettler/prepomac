@@ -139,6 +139,9 @@ namespace APIs.Python.Model
                 // A shell has no volume, and its dialog no 3D algorithm
                 names.Add("algorithm_2d", new string[] { "algorithm_mesh2_d" });
                 AddGmshArguments(names, (GmshSetupItem)item, true, "optimize_first_order_shell");
+                // The angle and the size are read only while the item merges the faces, as the dialog shows them
+                ModelItemValueReader.AddArguments(names, "merge_faces");
+                if (((ShellGmsh)item).MergeFaces) ModelItemValueReader.AddArguments(names, "merge_angle_deg", "merge_max_size");
             }
             else if (item is ShellQuadWild)
             {
@@ -524,11 +527,17 @@ namespace APIs.Python.Model
                    "meshes the faces of one boundary loop whose corners all lie near 90 or 270 degrees, such as L, " +
                    "T and U shaped faces, as structured grids; a face whose grid would fold or be poor is meshed " +
                    "free and the output says why. transfinite_angle_deg is also used while transfinite_submapped is " +
-                   "True. " + GmshValueRanges + " " + GmshUnusedValues,
+                   "True. merge_faces, False by default, meshes the faces that join at less than merge_angle_deg " +
+                   "(20 by default, above 0 and below 90) as one surface, in regions no larger than merge_max_size " +
+                   "(0, the default, stands for 36 maximum element sizes), so that the edges between them carry no " +
+                   "nodes; an edge with a local mesh size stays an edge of the mesh, no face is structured then, and " +
+                   "QuadDominant recombines as Blossom. merge_angle_deg and merge_max_size are refused while " +
+                   "merge_faces is off. " + GmshValueRanges + " " + GmshUnusedValues,
                    Arguments = "name: str, selection: Selection, algorithm_2d: str = None, " +
                                "recombine_min_quality: float = None, " +
                                GmshRecombineArguments + ", transfinite_submapped: bool = None, " +
-                               "transfinite_angle_deg: float = None, optimize_first_order_shell: str = None",
+                               "transfinite_angle_deg: float = None, optimize_first_order_shell: str = None, " +
+                               "merge_faces: bool = None, merge_angle_deg: float = None, merge_max_size: float = None",
                    Returns = "MeshSetupItem")]
         public MeshSetupItemAPI add_shell_gmsh(object name, object selection, object algorithm_2d = null,
                                                object recombine_min_quality = null,
@@ -537,7 +546,9 @@ namespace APIs.Python.Model
                                                object transfinite_four_sided = null,
                                                object transfinite_submapped = null,
                                                object transfinite_angle_deg = null,
-                                               object optimize_first_order_shell = null)
+                                               object optimize_first_order_shell = null,
+                                               object merge_faces = null, object merge_angle_deg = null,
+                                               object merge_max_size = null)
         {
             string nameText = PythonValueConverter.ToText(name, "name", false);
             SelectionAPI selectionValue = PythonValueConverter.ToApiObject<SelectionAPI>(selection, "selection", false);
@@ -552,6 +563,7 @@ namespace APIs.Python.Model
             ApplyShellGmsh(item, algorithm2d, recombine_min_quality, algorithmRecombine,
                            transfiniteThreeSided, transfinite_four_sided, transfinite_submapped, transfinite_angle_deg,
                            optimizeFirstOrderShell);
+            ApplyMergeFaces(item, merge_faces, merge_angle_deg, merge_max_size);
             _service.Add(item, nameText, selectionValue);
             return this[nameText];
         }
@@ -567,7 +579,9 @@ namespace APIs.Python.Model
                                                    object transfinite_four_sided = null,
                                                    object transfinite_submapped = null,
                                                    object transfinite_angle_deg = null,
-                                                   object optimize_first_order_shell = null)
+                                                   object optimize_first_order_shell = null,
+                                                   object merge_faces = null, object merge_angle_deg = null,
+                                                   object merge_max_size = null)
         {
             string oldName = PythonValueConverter.ToText(old_name, "old_name", false);
             string nameText = PythonValueConverter.ToText(name, "name", true);
@@ -582,6 +596,7 @@ namespace APIs.Python.Model
             ApplyShellGmsh(item, algorithm2d, recombine_min_quality, algorithmRecombine,
                            transfiniteThreeSided, transfinite_four_sided, transfinite_submapped, transfinite_angle_deg,
                            optimizeFirstOrderShell);
+            ApplyMergeFaces(item, merge_faces, merge_angle_deg, merge_max_size);
             return Replace(oldName, nameText, item, selectionValue);
         }
 
@@ -1190,6 +1205,33 @@ namespace APIs.Python.Model
             ApplyRecombination(item, recombineMinQuality, algorithmRecombine, transfiniteThreeSided,
                                transfiniteFourSided, transfiniteAngle, true, transfiniteSubmapped);
             ApplyOptimizeFirstOrderShell(item, optimizeFirstOrderShell);
+        }
+        // The angle and the size belong to the merging, so they are refused while the item does not merge, as the
+        // dialog hides them then
+        private static void ApplyMergeFaces(ShellGmsh item, object mergeFaces, object mergeAngle, object mergeMaxSize)
+        {
+            if (mergeFaces != null) item.MergeFaces = PythonValueConverter.ToBool(mergeFaces, "merge_faces");
+            if (!item.MergeFaces)
+            {
+                string unused = mergeAngle != null ? "merge_angle_deg" : mergeMaxSize != null ? "merge_max_size" : null;
+                if (unused != null)
+                    throw new PythonAPIException(unused + " is not used while merge_faces is False. Give " +
+                                                 "merge_faces=True to use it.");
+                return;
+            }
+            if (mergeAngle != null)
+            {
+                double angle = PythonValueConverter.ToFiniteDouble(mergeAngle, "merge_angle_deg");
+                if (angle <= 0 || angle >= 90)
+                    throw new PythonAPIException("merge_angle_deg must be larger than 0 and smaller than 90.");
+                item.MergeAngleDeg = angle;
+            }
+            if (mergeMaxSize != null)
+            {
+                double size = PythonValueConverter.ToFiniteDouble(mergeMaxSize, "merge_max_size");
+                if (size < 0) throw new PythonAPIException("merge_max_size must not be negative; 0 is the automatic size.");
+                item.MergeMaxSize = size;
+            }
         }
         private static void ApplyTransfiniteMesh(TransfiniteMesh item, string algorithm2D, string algorithm3D,
                                                  object recombine, object transfiniteAngle,

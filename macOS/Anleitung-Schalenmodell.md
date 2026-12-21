@@ -58,12 +58,12 @@ Zwei Mesh Setup Items auf dem Schalenteil (**Mesh → Mesh Setup Item → Create
 | Item | Einstellung | Wert |
 |---|---|---|
 | Meshing parameters | Max. / min. Elementgröße | 6 mm / 1,5 mm |
-| | Elements per curve | **0,1** |
+| | Elements per curvature | **0,1** |
 | | Second order | aus |
 | Shell gmsh | Recombine algorithm | None |
 | | Transfinite (alle drei) | aus |
 
-„Elements per curve“ ist entscheidend: Mit dem Standardwert scheitern alle Vernetzer an „Unable to
+„Elements per curvature“ ist entscheidend: Mit dem Standardwert scheitern alle Vernetzer an „Unable to
 recover the edge“. Schlägt das Netz trotzdem fehl, die Größen auf 8 / 2 mm setzen.
 
 Dann **Mesh → Create Mesh** und **File → Export → Mesh** als `.stl`.
@@ -83,7 +83,7 @@ Die gelöschten Flächen hinterlassen Öffnungen von Bruchteilen eines Millimete
 | Item | Einstellung | Wert |
 |---|---|---|
 | Meshing parameters | Max. / min. Elementgröße | 8 mm / 2 mm |
-| | Elements per curve | 0,1 |
+| | Elements per curvature | 0,1 |
 | | Second order | an |
 | Shell MMG | alles | Standard |
 
@@ -123,17 +123,62 @@ Verschiebungen gehalten, am Tretlager 2000 N nach unten und 500 N seitlich:
 Nicht geprüft: lagenweise Spannungen, Vergleich mit einer Referenzlösung, Ergebnisdarstellung im
 Programm (das Einlesen der 480 MB großen Ergebnisdatei wurde im Test nach 20 Minuten abgebrochen).
 
-## Direkter Weg für einfache Teile (Vierecke)
+## Direkter Weg: Vierecke auf dem CAD-Modell
 
-Für Teile mit wenigen, sauberen Flächen: Schritte 1–3, dann
+Schritte 1–3, dann
 
-- **Fuse Faces** entfernt die Linie zwischen zwei Nachbarflächen, **Split Face** zieht eine neue,
-  **Split Periodic Faces** schneidet Rohre der Länge nach auf.
-- Meshing parameters mit Elements per curve 0,1 und Second order an.
-- Shell gmsh: Recombine algorithm **Blossom**, alle Transfinite-Optionen aus. Elementtyp S8R.
+- **Fuse Faces** fasst nur Nachbarflächen zusammen, die auf derselben Fläche liegen (zwei Stücke einer
+  Ebene oder eines Zylinders). Linien zwischen verschiedenen Freiformflächen bleiben im Teil – über sie
+  hinweg vernetzt erst **Merge faces** (unten). **Split Face** zieht eine neue Linie, **Split Periodic
+  Faces** schneidet Rohre der Länge nach auf.
+- Meshing parameters mit Elements per curvature 0,1 und Second order an.
+- Shell gmsh: Recombine algorithm **Blossom**, **Merge faces: Yes**. Elementtyp S8R.
 
-Am Rahmen ergibt das 26 000 Elemente mit 96 % Vierecken in 80 Sekunden – aber nicht rechenbar (siehe
-oben). Transfinite-Gitter lohnen sich nur auf Flächen mit drei oder vier Seiten.
+### Merge faces: über Flächengrenzen hinweg vernetzen
+
+Mesh → Mesh Setup Item → Shell Gmsh hat drei Felder:
+
+| Feld | Wert | Bedeutung |
+|---|---|---|
+| Merge faces | Yes | Flächen, die glatt ineinander übergehen, werden als eine Fläche vernetzt |
+| Merge angle | 20° | Linien mit größerem Knick zwischen den Flächen bleiben Netzkanten |
+| Merge region size | 0 | größte Ausdehnung eines Bereichs; 0 = automatisch (36 × Max. Elementgröße) |
+
+Die Linien innerhalb eines Bereichs tragen dann keine Knoten mehr: Splitterflächen und kurze Kanten des
+CAD-Modells erzwingen keine schlechten Elemente. Die Transfinite-Optionen gibt es dabei nicht (ein
+Bereich ist keine Fläche mit drei oder vier Seiten), Quad Dominant rechnet wie Blossom.
+
+Gemessen am Rahmen (709 Flächen, Elementgröße 6 / 1,5 mm, Blossom):
+
+| | ohne | mit Merge faces |
+|---|---|---|
+| Netzflächen | 709 | 130 (617 Flächen in 38 Bereichen) |
+| Vierecke / Dreiecke | 29 616 / 1 186 | 25 262 / 586 |
+| schlechte Elemente (Höhe < 0,3 mm oder Winkel < 10° / > 170°) | 498 | 167 |
+| Zeit | 14 s | 24 s |
+
+Das Netz bleibt dicht (keine neuen freien Kanten), die Normalen sind einheitlich, zweite Ordnung (S8R)
+funktioniert. Die Knoten eines Bereichs liegen auf der Hilfsvernetzung der Originalflächen, nicht exakt
+auf der CAD-Fläche; im Vorversuch war die Abweichung bei 95 % der Knoten unter 0,04 mm, höchstens 0,4 mm.
+
+Größere Bereiche sind nicht besser: Ohne Größenbegrenzung brauchte derselbe Rahmen vier Minuten und das
+Netz wurde schlechter als ohne Merge faces. Wo eine Linie bleiben soll (Lagengrenze, Lasteinleitung),
+gibt man ihr eine lokale Netzgröße – solche Kanten fasst Merge faces nie zusammen.
+
+### Eine einzelne Kante gezielt teilen
+
+Mesh → Mesh Setup Item → **Local Mesh Size**, Kante(n) anklicken, dann entweder
+
+- Defined by **Number of elements**: die Kante wird in genau so viele Elemente geteilt, oder
+- Defined by **Element size**: Kantenlänge der Elemente an dieser Kante, z. B. 2 mm.
+
+Die Elementgröße darf nicht unter der Mindestgröße der Meshing parameters liegen (für 1 mm also dort Min
+size auf 1 oder kleiner setzen), sonst bricht das Vernetzen mit einer Meldung ab, die Kante und Werte
+nennt. **Mesh → Preview Edge Mesh** zeigt das Ergebnis am Teil, bevor das Netz erzeugt wird; nach jeder
+Änderung erneut aufrufen. Im Test: längste Kante des Rahmens (398 mm) auf 2 mm gesetzt → Knotenabstand
+dort 2,0 mm.
+
+Transfinite-Gitter (ohne Merge faces) lohnen sich nur auf Flächen mit drei oder vier Seiten.
 
 ## Was nicht funktioniert hat
 
@@ -151,8 +196,9 @@ oben). Transfinite-Gitter lohnen sich nur auf Flächen mit drei oder vier Seiten
 
 ## Offen
 
-- Vierecknetz für den Rahmen. Der sauberste Weg ist ein Flächenmodell aus dem CAD (in Fusion: Außenhaut
-  als Flächenkörper, Kleindetails dort entfernt) statt des Volumenkörpers.
+- Vierecknetz für den Rahmen: Mit Merge faces bleiben 167 schlechte Elemente, vor allem an den
+  Ausfallenden; eine Rechnung auf diesem Netz steht noch aus. Der sauberste Weg bleibt ein Flächenmodell
+  aus dem CAD (in Fusion: Außenhaut als Flächenkörper, Kleindetails dort entfernt).
 - Materialorientierung je Rohr entlang der Rohrachse. Eine globale Achse reicht für einen Funktionstest,
   nicht für eine Lagenoptimierung.
 - Lagenweise Auswertung der Spannungen.

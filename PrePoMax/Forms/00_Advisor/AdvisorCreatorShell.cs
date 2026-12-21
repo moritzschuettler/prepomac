@@ -91,8 +91,10 @@ namespace PrePoMax
             AddLabel(page, "Keep one side of every wall and delete the other side and the faces across the thickness, so " +
                      "that one layer of faces remains.");
             AddLink(page, "3 Delete faces", Menu(frmMain, "Geometry", "CAD Part", "Delete Faces"));
-            AddLabel(page, "Fuse faces joins neighbouring faces into one face and so removes the line between them. " +
-                     "Fewer and larger faces give a more regular mesh.");
+            AddLabel(page, "Fuse faces joins neighbouring faces that lie on one surface - two pieces of one plane or " +
+                     "of one cylinder - into one face and so removes the line between them. A line between faces on " +
+                     "different surfaces stays in the part; the mesh is laid across it later, with Merge faces on " +
+                     "the page Mesh the Shell.");
             AddLink(page, "4 Fuse faces", Menu(frmMain, "Geometry", "CAD Part", "Fuse Faces"));
             return page;
         }
@@ -111,19 +113,27 @@ namespace PrePoMax
         {
             PanelPage page = NewPage("shell_mesh", "Mesh the Shell");
             AddLabel(page, "Create two mesh setup items for the part. The first is of the type meshing parameters: " +
-                     "set the element sizes and set Elements per curve to 0.1. The default refines the mesh on every " +
+                     "set the element sizes and set Elements per curvature to 0.1. The default refines the mesh on every " +
                      "small curved face, and on a part with many small faces the meshers then fail with the message " +
                      "'Unable to recover the edge'.",
                      "The second is of the type shell gmsh. For quadrilaterals set the recombine algorithm to Blossom. " +
                      "The transfinite options lay a regular grid on faces with three or four sides; on a part with " +
-                     "many irregular faces switch all three off, otherwise the mesh is made of triangles or fails.");
+                     "many irregular faces switch all three off, otherwise the mesh is made of triangles or fails.",
+                     "Merge faces in the same item meshes the faces that join smoothly as one surface: the lines " +
+                     "between them carry no nodes any more, and a sliver face no longer becomes sliver elements. The " +
+                     "merge angle decides which lines stay - a line where the faces meet at a larger angle is kept.");
             AddLink(page, "1 Create a mesh setup item", Menu(frmMain, "Mesh", "Mesh Setup Item", "Create"));
-            AddLabel(page, "The preview shows the element edges on the lines of the part before the mesh is created.");
+            AddLabel(page, "A single edge takes a size of its own: create one more mesh setup item of the type local " +
+                     "mesh size, select the edge and enter a number of elements or an element size. The element size " +
+                     "must not be smaller than the minimum size of the meshing parameters. Such an edge is kept by " +
+                     "Merge faces.",
+                     "The preview shows the mesh on the part before it is created; run it again after every change.");
             AddLink(page, "2 Preview the edge mesh", Menu(frmMain, "Mesh", "Preview Edge Mesh"));
             AddLink(page, "3 Create the mesh", frmMain.tsmiCreateMesh_Click);
-            AddLabel(page, "Every line of the part is kept by the mesh. Where two lines lie closer together than the " +
-                     "shell is thick, the elements between them are slivers and the solver stops with 'nonpositive " +
-                     "jacobian'. The next two pages show the way around the lines.");
+            AddLabel(page, "Without Merge faces every line of the part is kept by the mesh. Where two lines lie closer " +
+                     "together than the shell is thick, the elements between them are slivers and the solver stops " +
+                     "with 'nonpositive jacobian'. Merge faces removes most of them; the next two pages show another " +
+                     "way around the lines, by a mesh of the skin.");
             return page;
         }
         private static PanelPage ExportTheSkin(FrmMain frmMain)

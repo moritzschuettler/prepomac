@@ -28,6 +28,7 @@
     <Compile Include="$(RepoRoot)CaeMesh\Meshing\Gmsh\GmshShellSubmapSpacing.cs" />
     <Compile Include="$(RepoRoot)CaeMesh\Meshing\Gmsh\GmshSubmapMesher.cs" />
     <Compile Include="$(RepoRoot)CaeMesh\Meshing\Gmsh\GmshTubeMesher.cs" />
+    <Compile Include="$(RepoRoot)CaeMesh\Meshing\Gmsh\GmshFaceMerger.cs" />
     <Compile Include="$(RepoRoot)CaeMesh\Meshing\IntervalAssignment\Highs.cs" />
     <Compile Include="$(RepoRoot)CaeMesh\Meshing\Lens\LensFace.cs" />
     <Compile Include="$(RepoRoot)CaeMesh\Meshing\Lens\LensFaceDetector.cs" />

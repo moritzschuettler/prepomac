@@ -62,6 +62,8 @@ namespace CaeMesh
         // The planes a shell is its own mirror image across, with the mesh sizes set on it, which its element counts
         // and its nodes are mirrored across
         private List<GmshMirrorPlane> _mirrorPlanes = new List<GmshMirrorPlane>();
+        // The regions of faces a shell is meshed across, when its item merges the faces
+        private GmshFaceMerger _faceMerger;
         // The numbers of elements of the pieces of the edges that are split for these planes
         private Dictionary<int, int> _mirrorPieceCounts = new Dictionary<int, int>();
         // A face both submapped and a lens face keeps its submapped grid when the worst corner of it is this good
@@ -317,7 +319,12 @@ namespace CaeMesh
                     // surfaces cannot follow, and lays its own quads round a pole, so the caps and the lens faces are
                     // left to it
                     bool quasiStructured = GetAlgorithmMesh2D(gsi) == GmshAlgorithmMesh2DEnum.QuasiStructuredQuad;
-                    if (_isOCC && gsi is ShellGmsh && _gmshData.TransfiniteFaces != null)
+                    // A shell whose faces are merged is meshed region by region, and a region is no face a grid is
+                    // known for, so none of its faces is structured
+                    bool mergeFaces = _isOCC && gsi is ShellGmsh mergeItem && mergeItem.MergeFaces;
+                    _faceMerger = null;
+                    if (mergeFaces) { }
+                    else if (_isOCC && gsi is ShellGmsh && _gmshData.TransfiniteFaces != null)
                         SetTransfiniteShellFaces(_gmshData.TransfiniteFaces, _gmshData.SubmapFaces ?? new SubmapFace[0],
                                                  _gmshData.RingFaces ?? new RingFace[0],
                                                  _gmshData.TubeFaces ?? new TubeFace[0],
@@ -335,6 +342,7 @@ namespace CaeMesh
                     // tetrahedral mesh keeps zero volume slivers. It leaves transfinite and extruded volumes alone
                     Gmsh.Option.SetNumber("Mesh.Optimize", 1);
                     //
+                    if (mergeFaces) MergeShellFaces((ShellGmsh)gsi);
                     if (gsi is ShellGmsh)
                         ShellGmsh(gsi, _gmshData.Preview);
                     else if (gsi is TetrahedralGmsh)
@@ -907,6 +915,9 @@ namespace CaeMesh
             {
                 if (keepExistingMesh) Gmsh.Option.SetNumber("Mesh.MeshOnlyEmpty", 0);
             }
+            // gmsh keeps the mesh of the faces it merged beside the mesh of their region
+            bool merged = _faceMerger != null && _faceMerger.NumberOfRegions > 0;
+            if (merged) _faceMerger.ClearReplacedMeshes();
             // The three-sided faces become three blocks of quads around one inner node, split into triangles where the
             // surfaces are not recombined, each left as gmsh meshed it when its grid folds or is poor, on the counts
             // balanced for it
@@ -953,7 +964,10 @@ namespace CaeMesh
             structuredSurfaceIds.UnionWith(laidSurfaceIds);
             Dictionary<int, string> trialQuadMessages = null;
             // The quad-dominant recombination turns every face meshed free into quads but where they would be worse
-            if (_isOCC && gmshSetupItem.AlgorithmRecombine == GmshAlgorithmRecombineEnum.QuadDominant)
+            if (merged && gmshSetupItem.AlgorithmRecombine == GmshAlgorithmRecombineEnum.QuadDominant)
+                _writeOutput?.Invoke("Merge faces: the merged faces are recombined by the Blossom algorithm; the " +
+                                     "quad-dominant conversion works face by face and is left out.");
+            else if (_isOCC && gmshSetupItem.AlgorithmRecombine == GmshAlgorithmRecombineEnum.QuadDominant)
             {
                 Tuple<int, int>[] surfaceDimTags;
                 Gmsh.Model.GetEntities(out surfaceDimTags, 2);
@@ -991,6 +1005,28 @@ namespace CaeMesh
                 }
             }
             MirrorSurfaceNodes(null);
+        }
+        /// <summary>
+        /// Gathers the faces of the shell that join smoothly into regions gmsh meshes as one surface each
+        /// (GmshFaceMerger). An edge with a local mesh size stays an edge of the mesh.
+        /// </summary>
+        private void MergeShellFaces(ShellGmsh shellGmsh)
+        {
+            double maxSize = shellGmsh.MergeMaxSize;
+            if (maxSize <= 0) maxSize = CaeMesh.ShellGmsh.MergeSizeInElementSizes * _gmshData.PartMeshingParameters.MaxH;
+            HashSet<int> keptEdgeIds = new HashSet<int>(_gmshData.EdgeIdNumElements.Keys);
+            // The size grading is made from a curve mesh that is cleared again. It is made here, on the single edges:
+            // made once the regions are set, gmsh would mesh the joined curves, clear them and mesh them a second time,
+            // and the mesher did not come back from the first region
+            if (_graded) SetSizeGrading();
+            _faceMerger = GmshFaceMerger.Merge(shellGmsh.MergeAngleDeg, maxSize, keptEdgeIds);
+            if (_faceMerger.NumberOfRegions == 0)
+                _writeOutput?.Invoke("Merge faces: no faces join at less than " + shellGmsh.MergeAngleDeg + "°, so " +
+                                     "every face is meshed on its own.");
+            else
+                _writeOutput?.Invoke("Merge faces: " + _faceMerger.NumberOfMergedFaces + " faces are meshed as " +
+                                     _faceMerger.NumberOfRegions + " regions no larger than " + Math.Round(maxSize, 3) +
+                                     "; " + _faceMerger.NumberOfRemovedEdges + " edges carry no nodes of their own.");
         }
         private double? TrialFreeShellSurface(int surfaceId, bool quadDominant)
         {
