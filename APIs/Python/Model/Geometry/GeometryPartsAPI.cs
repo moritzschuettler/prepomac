@@ -37,6 +37,14 @@ namespace APIs.Python.Model
             _service.CreateCompound(_service.ResolveNames(part_names));
         }
 
+        [PythonAPI("Adds a compound part made from the named CAD shell parts and merges it, so the compound is " +
+                   "one shell part without a sub-part for each part it was made from.",
+                   Arguments = "part_names: list[str] or str", Returns = "None")]
+        public void add_merged_compound(object part_names)
+        {
+            _service.CreateCompound(_service.ResolveNames(part_names), true);
+        }
+
         [PythonAPI("Regenerates the named compound parts using command history. A part that is not a " +
                    "compound, or a compound a part it was made from is missing for, is refused.",
                    Arguments = "part_names: list[str] or str", Returns = "None")]
@@ -183,6 +191,69 @@ namespace APIs.Python.Model
         {
             string partName = PythonValueConverter.ToText(part_name, "part_name", false);
             return _service.FuseBodies(partName, body_names);
+        }
+
+        [PythonAPI("Moves the selected faces of one shell part to its sub-part of the given name, the way Move " +
+                   "Faces to Sub-Part in the Geometry menu does. The selection uses the 'geometry' view and the " +
+                   "'geometry' or 'geometry_surfaces' target. A name the part has no sub-part of makes a new " +
+                   "one. The first sub-part makes the part a compound of its sub-parts, so the faces it leaves " +
+                   "become a sub-part named Sub_part-N as well. A shell part made by compounding shell parts " +
+                   "starts with one sub-part for each part it was made of. The part is still meshed " +
+                   "as one shell, and every sub-part becomes a mesh part of its own that shares its nodes with " +
+                   "the mesh parts beside it, so a section can be assigned to it by its name.",
+                   Arguments = "selection: Selection, sub_part_name: str", Returns = "None",
+                   Example = "pmx.model.geometry.parts.move_faces_to_sub_part(selection, 'Web')")]
+        public void move_faces_to_sub_part(object selection, object sub_part_name)
+        {
+            SelectionAPI selectionValue = PythonValueConverter.ToApiObject<SelectionAPI>(selection, "selection", false);
+            string subPartName = PythonValueConverter.ToText(sub_part_name, "sub_part_name", false);
+            _service.MoveFacesToSubPart(selectionValue, subPartName);
+        }
+
+        [PythonAPI("Returns the names of the sub-parts of a shell part, which its faces are grouped into and " +
+                   "which are meshed into mesh parts of their own.",
+                   Arguments = "part_name: str", Returns = "StringList",
+                   Example = "names = pmx.model.geometry.parts.get_shell_sub_part_names('Compound-1')")]
+        public StringListAPI get_shell_sub_part_names(object part_name)
+        {
+            string partName = PythonValueConverter.ToText(part_name, "part_name", false);
+            return new StringListAPI(_service.GetShellSubPartNames(partName));
+        }
+
+        [PythonAPI("Renames a sub-part of a shell part, the way renaming it in the tree does. The mesh part it " +
+                   "was meshed into is renamed with it. old_name is matched regardless of case.",
+                   Arguments = "part_name: str, old_name: str, new_name: str", Returns = "None",
+                   Example = "pmx.model.geometry.parts.rename_shell_sub_part('Compound-1', 'Shell_part-3', 'Deck')")]
+        public void rename_shell_sub_part(object part_name, object old_name, object new_name)
+        {
+            string partName = PythonValueConverter.ToText(part_name, "part_name", false);
+            string oldName = PythonValueConverter.ToText(old_name, "old_name", false);
+            string newName = PythonValueConverter.ToText(new_name, "new_name", false);
+            _service.RenameShellSubPart(partName, oldName, newName);
+        }
+
+        [PythonAPI("Merges the named sub-parts of a shell part into the first of them, the way Merge Sub-Parts " +
+                   "in the tree does: the faces of the others move to it. Merging all the sub-parts of a part " +
+                   "leaves the part without sub-parts. Names are matched regardless of case.",
+                   Arguments = "part_name: str, sub_part_names: list[str]", Returns = "None",
+                   Example = "pmx.model.geometry.parts.merge_shell_sub_parts('Compound-1', ['Deck', 'Web'])")]
+        public void merge_shell_sub_parts(object part_name, object sub_part_names)
+        {
+            string partName = PythonValueConverter.ToText(part_name, "part_name", false);
+            string[] subPartNames = PythonStringListConverter.ToStringArrayOrSingle(sub_part_names, "sub_part_names");
+            _service.MergeShellSubParts(partName, subPartNames);
+        }
+
+        [PythonAPI("Makes a part of each named sub-part, the way Extract to Part in the tree does. A solid of a " +
+                   "compound part, or the faces of a sub-part of a shell part, are copied into a new part named " +
+                   "after the sub-part; the compound keeps its sub-parts. Returns the names of the new parts. " +
+                   "Names are matched exactly.",
+                   Arguments = "sub_part_names: list[str] or str", Returns = "StringList",
+                   Example = "names = pmx.model.geometry.parts.extract_sub_parts(['Deck', 'Web'])")]
+        public StringListAPI extract_sub_parts(object sub_part_names)
+        {
+            string[] subPartNames = PythonStringListConverter.ToStringArrayOrSingle(sub_part_names, "sub_part_names");
+            return new StringListAPI(_service.ExtractSubParts(subPartNames));
         }
 
         [PythonAPI("Removes the selected geometry features using command history. The selection uses the " +

@@ -147,6 +147,7 @@ namespace UserControls
         // Variables                                                                                                                
         private bool _screenUpdating;
         private int _updateBatchCount;
+        private int _freezePaintingCount;
         private HashSet<TreeNode> _batchedParentNodes;
         private TreeNode _batchedAddedNode;
         private ViewType _batchedAddedNodeView;
@@ -297,14 +298,19 @@ namespace UserControls
         public string[] IntersectSelectionWithList(NamedClass[] list)
         {
             List<string> selected = new List<string>();
-
+            List<TreeNode> nodes = new List<TreeNode>();
+            HashSet<TreeNode> addedNodes = new HashSet<TreeNode>();
+            //
             CodersLabTreeView tree = GetActiveTree();
-            foreach (TreeNode node in tree.SelectedNodes)
+            foreach (TreeNode selectedNode in tree.SelectedNodes)
+                AddSelectedNodeIncludingGroupItems(selectedNode, nodes, addedNodes);
+            //
+            foreach (TreeNode node in nodes)
             {
-                if (node.Tag != null && list.Contains(node.Tag))
-                    selected.Add(node.Text);
+                if (node.Tag is NamedClass item && list.Contains(item))
+                    selected.Add(item.Name);
             }
-
+            //
             return selected.ToArray();
         }
         public bool EditModeActive { get { return GetActiveTree().EditModeActive; } }
@@ -352,6 +358,8 @@ namespace UserControls
         public event Action<string, string, string> RenameSplitSubPartEvent;
         public event Action<string, string[]> GroupSplitCellsEvent;
         public event Action<string, string[]> FuseBodiesEvent;
+        public event Action<string, string[]> MergeShellSubPartsEvent;
+        public event Action<string[]> ExtractSubPartsToPartsEvent;
         //
         public event Action<string> EditStepControlsEvent;
         public event Action QueryEvent;
@@ -362,6 +370,7 @@ namespace UserControls
         public event Action<NamedClass[]> AddItemsToNewPlotEvent;
         public Func<bool> CanAddItemsToNewPlot;
         public event Action<string[]> CreateCompoundPart;
+        public event Action<string[]> CreateMergedCompoundPart;
         public event Action<string[]> SwapPartGeometries;
         public event Func<string[], MeshSetupItem, Task> PreviewEdgeMesh;
         public event Action<string[]> CreateMeshEvent;
@@ -410,6 +419,8 @@ namespace UserControls
         // Returns the names of the geometry items related to the given focused items
         // (a part -> the mesh setup items that reference it, and a mesh setup item -> the parts it references).
         public Func<NamedClass[], string[]> GetRelatedGeometryItemNames;
+        // Returns the model items the given focused items use and the model items that use them
+        public Func<NamedClass[], NamedClass[]> GetRelatedModelItems;
         // Returns the names of the parts the given mesh setup items are defined on, as they are meshed
         public Func<string[], string[]> GetPartNamesToMeshFromMeshSetupItems;
         // Returns whether the given geometry part, or a part of the given compound, has small features
@@ -656,12 +667,99 @@ namespace UserControls
             if (!(node?.Tag is NamedClass item) || context == null) return false;
             return ContainsOrderedDictionaryItem(context, item.Name);
         }
+        private static TreeNode GetCompoundGeometryPartAncestorNode(TreeNode node)
+        {
+            for (TreeNode parent = node?.Parent; parent != null; parent = parent.Parent)
+            {
+                if (parent.Tag is CompoundGeometryPart) return parent;
+            }
+            return null;
+        }
+        private static bool IsLastVisibleNodeOfSubtree(TreeNode node, TreeNode subtreeRoot)
+        {
+            TreeNode nextVisibleNode = node.NextVisibleNode;
+            for (TreeNode parent = nextVisibleNode?.Parent; parent != null; parent = parent.Parent)
+            {
+                if (ReferenceEquals(parent, subtreeRoot)) return false;
+            }
+            return true;
+        }
         private bool IsCompoundGeometrySubPartNode(TreeNode node)
         {
             if (node?.Parent == null) return false;
             return node.Parent.Tag is CompoundGeometryPart || _splitSubPartNodes.ContainsKey(node.Parent);
         }
         // Two or more sub parts of one compound, cells of a split one included, which can be made one solid
+        private bool TryGetPartsToCompound(TreeNode[] nodes, out string[] partNames)
+        {
+            partNames = null;
+            if (nodes == null) return false;
+            //
+            List<string> names = new List<string>();
+            Dictionary<GeometryPart, int> numOfSelectedSubParts = new Dictionary<GeometryPart, int>();
+            foreach (TreeNode node in nodes)
+            {
+                if (node.Tag is ShellSubPart)
+                {
+                    if (!(node.Parent?.Tag is GeometryPart shellPart)) return false;
+                    numOfSelectedSubParts.TryGetValue(shellPart, out int count);
+                    numOfSelectedSubParts[shellPart] = count + 1;
+                }
+                else if (node.Tag is GeometryPart part) names.Add(part.Name);
+                else return false;
+            }
+            if (numOfSelectedSubParts.Count == 0) return false;
+            // A shell part all the sub parts of which are selected is compounded itself, and the sub parts of one
+            // only some of which are selected are extracted to parts first
+            foreach (var entry in numOfSelectedSubParts)
+            {
+                if (entry.Value == entry.Key.ShellSubParts.Length)
+                {
+                    if (!names.Contains(entry.Key.Name)) names.Add(entry.Key.Name);
+                }
+                else
+                {
+                    foreach (TreeNode node in nodes)
+                    {
+                        if (node.Tag is ShellSubPart shellSubPart && node.Parent.Tag == entry.Key)
+                            names.Add(shellSubPart.Name);
+                    }
+                }
+            }
+            partNames = names.ToArray();
+            return partNames.Length > 1;
+        }
+        private bool TryGetSubPartsToExtract(TreeNode[] nodes, out string[] subPartNames)
+        {
+            subPartNames = null;
+            if (nodes == null || nodes.Length == 0) return false;
+            //
+            List<string> names = new List<string>();
+            foreach (TreeNode node in nodes)
+            {
+                if (node.Tag is ShellSubPart shellSubPart && node.Parent?.Tag is GeometryPart) names.Add(shellSubPart.Name);
+                else if (node.Tag is GeometryPart part && !(part is CompoundGeometryPart) &&
+                         node.Parent?.Tag is CompoundGeometryPart compoundPart && !compoundPart.HasCellSubParts)
+                    names.Add(part.Name);
+                else return false;
+            }
+            subPartNames = names.ToArray();
+            return true;
+        }
+        private bool TryGetShellSubPartsToMerge(TreeNode[] nodes, out string shellPartName, out string[] subPartNames)
+        {
+            shellPartName = null;
+            subPartNames = null;
+            if (nodes == null || nodes.Length < 2) return false;
+            //
+            TreeNode parent = nodes[0].Parent;
+            if (parent == null || !(parent.Tag is GeometryPart)) return false;
+            if (!nodes.All(node => node.Tag is ShellSubPart && node.Parent == parent)) return false;
+            //
+            shellPartName = ((GeometryPart)parent.Tag).Name;
+            subPartNames = nodes.Select(node => ((ShellSubPart)node.Tag).Name).ToArray();
+            return true;
+        }
         private bool TryGetBodiesToFuse(TreeNode[] nodes, out string compoundPartName, out string[] cellNames)
         {
             CompoundGeometryPart compoundPart;
@@ -801,6 +899,17 @@ namespace UserControls
                 }
             }
             else if (addedNodes.Add(node)) nodes.Add(node);
+        }
+        private bool SelectedGroupsContainItems(TreeNode[] selectedNodes)
+        {
+            List<TreeNode> groupItemNodes = new List<TreeNode>();
+            HashSet<TreeNode> addedNodes = new HashSet<TreeNode>();
+            foreach (TreeNode selectedNode in selectedNodes)
+            {
+                if (_orderedDictionaryGroups.ContainsKey(selectedNode))
+                    AddSelectedNodeIncludingGroupItems(selectedNode, groupItemNodes, addedNodes);
+            }
+            return groupItemNodes.Count > 0;
         }
         private string[] GetOrderedDictionaryItemNames(IEnumerable<TreeNode> nodes,
                                                        OrderedDictionaryTreeContext context)
@@ -1015,6 +1124,7 @@ namespace UserControls
             CodersLabTreeView rebuiltTree = null;
             string topNodeIdentity = previousTree != null && previousTree.TopNode != null
                                    ? GetStableTreeNodeIdentity(previousTree.TopNode) : null;
+            FreezePainting();
             previousTree?.BeginUpdate();
             try
             {
@@ -1082,7 +1192,33 @@ namespace UserControls
                 // The rebuilt tree starts at its first row and the restored selection scrolls it again.
                 // EndUpdate only invalidates, so the view is corrected before the single repaint.
                 RestoreTreeTopNode(rebuiltTree, topNodeIdentity);
+                ResumePainting();
             }
+        }
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool RedrawWindow(IntPtr hWnd, IntPtr lprcUpdate, IntPtr hrgnUpdate, uint flags);
+        // A rebuilt tree changes its scroll range while it is filled, and its scroll bars are drawn at once whatever
+        // BeginUpdate says, so the control holding the trees is not drawn until the rebuild is over
+        private void FreezePainting()
+        {
+            if (_freezePaintingCount == 0)
+            {
+                if (!IsHandleCreated) return;
+                SendMessage(Handle, 0x000B, IntPtr.Zero, IntPtr.Zero);
+            }
+            _freezePaintingCount++;
+        }
+        private void ResumePainting()
+        {
+            if (_freezePaintingCount == 0) return;
+            _freezePaintingCount--;
+            if (_freezePaintingCount > 0 || !IsHandleCreated) return;
+            //
+            SendMessage(Handle, 0x000B, (IntPtr)1, IntPtr.Zero);
+            // Invalidate, erase, frame and all children
+            RedrawWindow(Handle, IntPtr.Zero, IntPtr.Zero, 0x0001 | 0x0004 | 0x0400 | 0x0080);
         }
         private void RestoreTreeTopNode(CodersLabTreeView tree, string topNodeIdentity)
         {
@@ -1186,7 +1322,7 @@ namespace UserControls
             if (state.TryGetValue(GetStableTreeNodeIdentity(node), out bool expanded))
             {
                 if (expanded) node.Expand();
-                else node.Collapse();
+                else node.Collapse(true);
             }
             //
             foreach (TreeNode child in node.Nodes) SetStableNodeExpandCollapseState(child, state);
@@ -1349,6 +1485,7 @@ namespace UserControls
                 TreeNode[] nodes = tree.SelectedNodes.Cast<TreeNode>().ToArray();
                 if (nodes.Length == 0) return;
                 if (IsCompoundGeometrySubPartNode(e.Item as TreeNode)) return;
+                if (nodes.Any(node => node.Tag is ShellSubPart)) return;
                 StepTreeDragData stepData;
                 if (TryGetStepTreeDragData(tree, nodes, out stepData))
                 {
@@ -1565,14 +1702,27 @@ namespace UserControls
             if (!TryGetOrderedDictionaryContext(targetNode, out targetContext) ||
                 !ReferenceEquals(data.Context, targetContext))
                 return false;
-            // Compound geometry parts are fixed presentation subtrees. Their child rows
-            // cannot be reordered and their parent row cannot accept additional parts.
-            if (targetContext.View == ViewType.Geometry &&
-                (targetNode.Tag is CompoundGeometryPart || IsCompoundGeometrySubPartNode(targetNode)))
-                return false;
-            //
             OrderedDictionaryItemLayout<string> layout = data.Context.Dictionary.GetItemLayoutSnapshot();
-            if (ReferenceEquals(targetNode, data.Context.RootNode))
+            TreeNode compoundPartNode = GetCompoundGeometryPartAncestorNode(targetNode);
+            if (compoundPartNode != null)
+            {
+                if (!IsLastVisibleNodeOfSubtree(targetNode, compoundPartNode) ||
+                    tree.GetDropPosition(targetNode, point, false) != TreeDropPosition.After)
+                    return false;
+                position = TreeDropPosition.After;
+                string compoundPartName = ((NamedClass)compoundPartNode.Tag).Name;
+                FindLayoutItem(layout.Nodes, compoundPartName, targetContext.Dictionary.Comparer,
+                               out targetGroupId, out targetIndex);
+                targetIndex++;
+            }
+            else if (targetNode.Tag is CompoundGeometryPart && targetNode.IsExpanded && targetNode.Nodes.Count > 0)
+            {
+                position = TreeDropPosition.Before;
+                string key = ((NamedClass)targetNode.Tag).Name;
+                FindLayoutItem(layout.Nodes, key, targetContext.Dictionary.Comparer,
+                               out targetGroupId, out targetIndex);
+            }
+            else if (ReferenceEquals(targetNode, data.Context.RootNode))
             {
                 targetIndex = layout.Nodes.Count;
             }
@@ -1769,9 +1919,18 @@ namespace UserControls
             tsmiAddToNewPlot.Visible = visible;
             oneAboveVisible |= visible;
             // Geometry                                             
-            visible = menuFields.CompoundPart == n && n > 1;
-            tsmiSpaceCompoundPart.Visible = visible && oneAboveVisible;
+            visible = (menuFields.CompoundPart == n && n > 1) || TryGetPartsToCompound(actionNodes, out _);
+            bool mergeShellSubPartsVisible = TryGetShellSubPartsToMerge(actionNodes, out _, out _);
+            bool extractSubPartsVisible = TryGetSubPartsToExtract(actionNodes, out _);
+            tsmiSpaceCompoundPart.Visible = (visible || mergeShellSubPartsVisible || extractSubPartsVisible) &&
+                                            oneAboveVisible;
             tsmiCompoundPart.Visible = visible;
+            tsmiMergedCompoundPart.Visible = visible && actionNodes.All(
+                node => node.Tag is ShellSubPart ||
+                        (node.Tag is GeometryPart part && !(part is CompoundGeometryPart) && part.PartType == PartType.Shell));
+            tsmiMergeShellSubParts.Visible = mergeShellSubPartsVisible;
+            tsmiExtractSubPartsToParts.Visible = extractSubPartsVisible;
+            oneAboveVisible |= mergeShellSubPartsVisible || extractSubPartsVisible;
             visible = menuFields.SwapParts == n && n == 2;
             tsmiSwapPartGeometries.Visible = visible;
             visible = TryGetSplitCellsToGroup(actionNodes, out _, out _);
@@ -2057,7 +2216,7 @@ namespace UserControls
                 else menuFields.Show++;
             }
             // Color & Transparency
-            if (item != null && item is BasePart) menuFields.ColorTransparency++;
+            if (item != null && (item is BasePart || item is ShellSubPart)) menuFields.ColorTransparency++;
             // Result representation
             if (item is ResultPart resultPart && ResultPart.ResultRepresentationAvailable)
             {
@@ -2205,7 +2364,7 @@ namespace UserControls
                     //
                     lastNode = selectedNode;
                 }
-                if (lastNode != null) lastNode.EnsureVisible();
+                if (lastNode != null && !tree.SelectingNodeRange) lastNode.EnsureVisible();
                 //
                 SelectEvent?.Invoke(items.ToArray(), false);
             }
@@ -2270,11 +2429,13 @@ namespace UserControls
         {
             CodersLabTreeView tree = (CodersLabTreeView)sender;
             foreach (TreeNode node in tree.Nodes) SetAllNodesStatusIcons(node);
+            if (tree == cltvModel) UpdateRelatedNodesHighlight();
         }
         private void cltv_AfterExpand(object sender, TreeViewEventArgs e)
         {
             CodersLabTreeView tree = (CodersLabTreeView)sender;
             foreach (TreeNode node in tree.Nodes) SetAllNodesStatusIcons(node);
+            if (tree == cltvModel) UpdateRelatedNodesHighlight();
         }
         public void cltv_KeyDown(object sender, KeyEventArgs e)
         {
@@ -2389,10 +2550,12 @@ namespace UserControls
                 else if (e.Node.Tag is NamedClass item)
                 {
                     string stepName = GetStepNameFromNode(selectedNode);
-                    if (item is CompoundGeometryPart)
+                    if (item is CompoundGeometryPart || item is ShellSubPart)
                     {
                         // The compound rename can also rebuild the model tree after renaming its paired
-                        // finite element group. Wait until the native label-edit message has completed.
+                        // finite element group, and the sub part rename rebuilds the tree. Wait until the native
+                        // label-edit message has completed.
+                        TreeNode editedNode = e.Node;
                         BeginInvoke((MethodInvoker)(() =>
                         {
                             try
@@ -2401,6 +2564,7 @@ namespace UserControls
                             }
                             catch (Exception ex)
                             {
+                                if (item is ShellSubPart && editedNode.TreeView != null) editedNode.Text = item.Name;
                                 ExceptionTools.Show(this, ex);
                             }
                         }));
@@ -2436,20 +2600,57 @@ namespace UserControls
             //
             timerMouseMove.Stop();
         }
-        // Highlights the geometry items related to the currently focused items (selected + mouse-over)
-        // with the related (light green) highlight. Only the geometry tree shows part <-> mesh-setup-item
-        // relations; on the other trees any related highlight is cleared.
+        // Highlights the items related to the currently focused items (selected + mouse-over) with the related
+        // highlight: in the geometry tree part <-> mesh setup item relations, in the model tree the items an item
+        // uses and the items that use it. On the results tree any related highlight is cleared.
         private void UpdateRelatedNodesHighlight()
         {
             CodersLabTreeView tree = GetActiveTree();
-            if (tree != cltvGeometry || GetRelatedGeometryItemNames == null)
+            if (tree != cltvGeometry) cltvGeometry.SetRelatedNodes(null);
+            if (tree != cltvModel) cltvModel.SetRelatedNodes(null);
+            //
+            if (tree == cltvGeometry) UpdateRelatedGeometryNodesHighlight();
+            else if (tree == cltvModel) UpdateRelatedModelNodesHighlight();
+        }
+        private void UpdateRelatedModelNodesHighlight()
+        {
+            List<NamedClass> focusItems = GetRelatedHighlightFocusItems(cltvModel);
+            NamedClass[] relatedItems = null;
+            if (focusItems.Count > 0 && GetRelatedModelItems != null) relatedItems = GetRelatedModelItems(focusItems.ToArray());
+            if (relatedItems == null || relatedItems.Length == 0)
             {
-                cltvGeometry.SetRelatedNodes(null);
+                cltvModel.SetRelatedNodes(null);
                 return;
             }
-            // Gather the focused items. When nodes are selected, the related highlight tracks the
-            // selection only; the node under the mouse contributes only when nothing is selected (otherwise
-            // an item could be highlighted both from the selection and from the hover).
+            //
+            HashSet<NamedClass> relatedItemSet = new HashSet<NamedClass>(relatedItems);
+            HashSet<TreeNode> relatedNodes = new HashSet<TreeNode>();
+            AddRelatedModelNodes(cltvModel.Nodes, relatedItemSet, relatedNodes);
+            cltvModel.SetRelatedNodes(relatedNodes);
+        }
+        private void AddRelatedModelNodes(TreeNodeCollection nodes, HashSet<NamedClass> relatedItems,
+                                          HashSet<TreeNode> relatedNodes)
+        {
+            foreach (TreeNode node in nodes)
+            {
+                if (node.Tag is NamedClass item && relatedItems.Contains(item))
+                {
+                    // A related node inside a collapsed branch is shown on the collapsed node that hides it
+                    TreeNode visibleNode = node;
+                    for (TreeNode parent = node.Parent; parent != null; parent = parent.Parent)
+                    {
+                        if (!parent.IsExpanded) visibleNode = parent;
+                    }
+                    relatedNodes.Add(visibleNode);
+                }
+                AddRelatedModelNodes(node.Nodes, relatedItems, relatedNodes);
+            }
+        }
+        // When nodes are selected, the related highlight tracks the selection only; the node under the mouse
+        // contributes only when nothing is selected (otherwise an item could be highlighted both from the selection
+        // and from the hover).
+        private List<NamedClass> GetRelatedHighlightFocusItems(CodersLabTreeView tree)
+        {
             List<NamedClass> focusItems = new List<NamedClass>();
             foreach (TreeNode selectedNode in tree.SelectedNodes)
             {
@@ -2464,7 +2665,17 @@ namespace UserControls
                     focusItems.AddRange(GetSplitSubPartCellItems(overNode));
                 else if (overNode != null && overNode.Tag is NamedClass overItem) focusItems.Add(overItem);
             }
-            //
+            return focusItems;
+        }
+        private void UpdateRelatedGeometryNodesHighlight()
+        {
+            CodersLabTreeView tree = cltvGeometry;
+            if (GetRelatedGeometryItemNames == null)
+            {
+                tree.SetRelatedNodes(null);
+                return;
+            }
+            List<NamedClass> focusItems = GetRelatedHighlightFocusItems(tree);
             if (focusItems.Count == 0)
             {
                 tree.SetRelatedNodes(null);
@@ -2843,6 +3054,7 @@ namespace UserControls
                 {
                     if (selectedNode.Tag == null) continue;
                     if (selectedNode.Tag is BasePart part) parts.Add(part.Name);
+                    else if (selectedNode.Tag is ShellSubPart shellSubPart) parts.Add(shellSubPart.Name);
                 }
                 //
                 if (parts.Count > 0) SetPartColorEvent?.Invoke(parts.ToArray());
@@ -2862,6 +3074,7 @@ namespace UserControls
                 {
                     if (selectedNode.Tag == null) continue;
                     if (selectedNode.Tag is BasePart part) parts.Add(part.Name);
+                    else if (selectedNode.Tag is ShellSubPart shellSubPart) parts.Add(shellSubPart.Name);
                 }
                 //
                 if (parts.Count > 0) ResetPartColorEvent?.Invoke(parts.ToArray());
@@ -2881,6 +3094,7 @@ namespace UserControls
                 {
                     if (selectedNode.Tag == null) continue;
                     if (selectedNode.Tag is BasePart part) parts.Add(part.Name);
+                    else if (selectedNode.Tag is ShellSubPart shellSubPart) parts.Add(shellSubPart.Name);
                 }
                 //
                 if (parts.Count > 0) SetTransparencyEvent?.Invoke(parts.ToArray());
@@ -2922,8 +3136,12 @@ namespace UserControls
         {
             try
             {
-                string[] names = GetSelectedItemNamesIncludingGroupItems(cltvGeometry);
-                if (names.Length > 1) CreateCompoundPart?.Invoke(names);
+                string[] names;
+                if (!TryGetPartsToCompound(GetSelectedNodesIncludingGroupItems(cltvGeometry), out names))
+                    names = GetSelectedItemNamesIncludingGroupItems(cltvGeometry);
+                if (names.Length <= 1) return;
+                if (sender == tsmiMergedCompoundPart) CreateMergedCompoundPart?.Invoke(names);
+                else CreateCompoundPart?.Invoke(names);
             }
             catch (Exception ex)
             {
@@ -2954,6 +3172,34 @@ namespace UserControls
                 if (TryGetBodiesToFuse(GetSelectedNodesIncludingGroupItems(cltvGeometry), out compoundPartName,
                                            out cellNames))
                     FuseBodiesEvent?.Invoke(compoundPartName, cellNames);
+            }
+            catch (Exception ex)
+            {
+                ExceptionTools.Show(this, ex);
+            }
+        }
+        private void tsmiExtractSubPartsToParts_Click(object sender, EventArgs e)
+        {
+            try
+            {
+                string[] subPartNames;
+                if (TryGetSubPartsToExtract(GetSelectedNodesIncludingGroupItems(cltvGeometry), out subPartNames))
+                    ExtractSubPartsToPartsEvent?.Invoke(subPartNames);
+            }
+            catch (Exception ex)
+            {
+                ExceptionTools.Show(this, ex);
+            }
+        }
+        private void tsmiMergeShellSubParts_Click(object sender, EventArgs e)
+        {
+            try
+            {
+                string shellPartName;
+                string[] subPartNames;
+                if (TryGetShellSubPartsToMerge(GetSelectedNodesIncludingGroupItems(cltvGeometry), out shellPartName,
+                                               out subPartNames))
+                    MergeShellSubPartsEvent?.Invoke(shellPartName, subPartNames);
             }
             catch (Exception ex)
             {
@@ -3048,14 +3294,16 @@ namespace UserControls
             //
             foreach (TreeNode node in cltvGeometry.SelectedNodes)
             {
-                if (node.Tag is CompoundGeometryPart compoundPart)
+                if (node.Tag is GeometryPart compoundPart &&
+                    (compoundPart is CompoundGeometryPart || compoundPart.HasShellSubParts))
                 {
                     selectedCompoundPartNames.Add(compoundPart.Name);
                     continue;
                 }
                 for (TreeNode parent = node.Parent; parent != null; parent = parent.Parent)
                 {
-                    if (parent.Tag is CompoundGeometryPart parentCompoundPart)
+                    if (parent.Tag is GeometryPart parentCompoundPart &&
+                        (parentCompoundPart is CompoundGeometryPart || parentCompoundPart.HasShellSubParts))
                     {
                         compoundPartNamesWithSelectedSubParts.Add(parentCompoundPart.Name);
                         break;
@@ -3446,7 +3694,18 @@ namespace UserControls
                 CodersLabTreeView tree = GetActiveTree();
                 TreeNode[] selectedNodes = tree.SelectedNodes.Cast<TreeNode>().ToArray();
                 bool groupSelected = selectedNodes.Any(node => _orderedDictionaryGroups.ContainsKey(node));
-                if (groupSelected && selectedNodes.All(node => _orderedDictionaryGroups.ContainsKey(node)))
+                bool deleteGroupContent = false;
+                if (groupSelected && SelectedGroupsContainItems(selectedNodes))
+                {
+                    DialogResult result = MessageBoxes.ShowWarningQuestionYesNoCancel(
+                        "Delete also all items in the selected groups?" + Environment.NewLine +
+                        "Yes - delete the groups and their items" + Environment.NewLine +
+                        "No - delete only the groups and keep their items");
+                    if (result == DialogResult.Cancel) return;
+                    deleteGroupContent = result == DialogResult.Yes;
+                }
+                if (groupSelected && !deleteGroupContent &&
+                    selectedNodes.All(node => _orderedDictionaryGroups.ContainsKey(node)))
                 {
                     RemoveSelectedGroups();
                     return;
@@ -3462,8 +3721,22 @@ namespace UserControls
                 string parentName;
                 List<string> parentNames = new List<string>();
                 //
+                TreeNode[] nodesToDelete = selectedNodes;
+                if (deleteGroupContent)
+                {
+                    List<TreeNode> nodesIncludingGroupItems = new List<TreeNode>();
+                    HashSet<TreeNode> addedNodes = new HashSet<TreeNode>();
+                    foreach (TreeNode selectedNode in selectedNodes)
+                    {
+                        if (_orderedDictionaryGroups.ContainsKey(selectedNode))
+                            AddSelectedNodeIncludingGroupItems(selectedNode, nodesIncludingGroupItems, addedNodes);
+                        else if (addedNodes.Add(selectedNode)) nodesIncludingGroupItems.Add(selectedNode);
+                    }
+                    nodesToDelete = nodesIncludingGroupItems.ToArray();
+                }
+                //
                 HashSet<NamedClass> addedItems = new HashSet<NamedClass>();
-                foreach (TreeNode selectedNode in selectedNodes)
+                foreach (TreeNode selectedNode in nodesToDelete)
                 {
                     if (_splitSubPartNodes.ContainsKey(selectedNode))
                     {
@@ -3725,7 +3998,7 @@ namespace UserControls
         {
             cltv_SelectionsChanged(null, null);
         }
-        public int SelectBasePart(MouseEventArgs e, Keys modifierKeys, BasePart part, bool highlight)
+        public int SelectBasePart(MouseEventArgs e, Keys modifierKeys, NamedClass part, bool highlight)
         {
             if (part == null) return -1;
             //
@@ -3756,32 +4029,7 @@ namespace UserControls
                 //
                 if (baseNode.Parent != null) baseNode.Parent.Expand();   // expand if called as function
                 //
-                if (e.Button == MouseButtons.Left)
-                {
-                    if (modifierKeys == Keys.Shift && modifierKeys == Keys.Control) { }
-                    else if (modifierKeys == Keys.Shift) tree.SelectedNodes.Add(baseNode);
-                    else if (modifierKeys == Keys.Control)
-                    {
-                        if (tree.SelectedNodes.Contains(baseNode))
-                            tree.SelectedNodes.Remove(baseNode);
-                        else
-                            tree.SelectedNodes.Add(baseNode);
-                    }
-                    else
-                    {
-                        // This is without modifier keys - a new selection
-                        tree.SelectedNodes.Clear();
-                        tree.SelectedNodes.Add(baseNode);
-                    }
-                }
-                else if (e.Button == MouseButtons.Right)
-                {
-                    if (!tree.SelectedNodes.Contains(baseNode))
-                    {
-                        tree.SelectedNodes.Clear();
-                        tree.SelectedNodes.Add(baseNode);
-                    }
-                }
+                SelectTreeNodeByMouse(tree, baseNode, e, modifierKeys);
                 //
                 _disableSelectionsChanged = false;
                 if (highlight) UpdateHighlight();
@@ -3791,15 +4039,78 @@ namespace UserControls
             catch { return -1; }
             finally { _disableSelectionsChanged = false; }
         }
+        // The node of a model item picked in the viewport by its symbol is selected as a picked part is; the item of
+        // a step is searched for under that step
+        public int SelectModelItem(MouseEventArgs e, Keys modifierKeys, NamedClass item, string stepName)
+        {
+            if (item == null) return -1;
+            //
+            try
+            {
+                _disableSelectionsChanged = true;
+                //
+                TreeNode searchNode = cltvModel.Nodes[0];
+                if (stepName != null)
+                {
+                    searchNode = searchNode.Nodes.Find(stepName, true).FirstOrDefault(node => node.Tag is Step);
+                    if (searchNode == null) return -1;
+                }
+                TreeNode itemNode = searchNode.Nodes.Find(item.Name, true)
+                                              .FirstOrDefault(node => node.Tag != null &&
+                                                                      node.Tag.GetType() == item.GetType());
+                if (itemNode == null) return -1;
+                //
+                for (TreeNode parent = itemNode.Parent; parent != null; parent = parent.Parent) parent.Expand();
+                SelectTreeNodeByMouse(cltvModel, itemNode, e, modifierKeys);
+                itemNode.EnsureVisible();
+                //
+                return cltvModel.SelectedNodes.Count;
+            }
+            catch { return -1; }
+            finally { _disableSelectionsChanged = false; }
+        }
+        private static void SelectTreeNodeByMouse(CodersLabTreeView tree, TreeNode node, MouseEventArgs e,
+                                                  Keys modifierKeys)
+        {
+            if (e.Button == MouseButtons.Left)
+            {
+                if (modifierKeys == Keys.Shift && modifierKeys == Keys.Control) { }
+                else if (modifierKeys == Keys.Shift) tree.SelectedNodes.Add(node);
+                else if (modifierKeys == Keys.Control)
+                {
+                    if (tree.SelectedNodes.Contains(node))
+                        tree.SelectedNodes.Remove(node);
+                    else
+                        tree.SelectedNodes.Add(node);
+                }
+                else
+                {
+                    // This is without modifier keys - a new selection
+                    tree.SelectedNodes.Clear();
+                    tree.SelectedNodes.Add(node);
+                }
+            }
+            else if (e.Button == MouseButtons.Right)
+            {
+                if (!tree.SelectedNodes.Contains(node))
+                {
+                    tree.SelectedNodes.Clear();
+                    tree.SelectedNodes.Add(node);
+                }
+            }
+        }
         // Holds the painting of the geometry tree, so that a change that rebuilds the tree and then selects in it
-        // is painted once. The holds nest, so the rebuild's own hold does not end this one.
+        // is painted once. The holds nest, so the rebuild's own hold does not end this one. The control holding
+        // the trees is held too, or a rebuild inside the hold paints its background over the held tree.
         public void BeginGeometryTreeUpdate()
         {
+            FreezePainting();
             cltvGeometry.BeginUpdate();
         }
         public void EndGeometryTreeUpdate()
         {
             cltvGeometry.EndUpdate();
+            ResumePainting();
         }
         // A sub part of a split compound with several cells is a node of its own, one with a single cell is shown
         // as that cell, and the only sub part of a compound is shown as the compound
@@ -3868,12 +4179,17 @@ namespace UserControls
         {
             if (!_screenUpdating) return;
             //
+            string geometryTopNodeIdentity = cltvGeometry.TopNode != null ? GetStableTreeNodeIdentity(cltvGeometry.TopNode)
+                                                                          : null;
+            string modelTopNodeIdentity = cltvModel.TopNode != null ? GetStableTreeNodeIdentity(cltvModel.TopNode) : null;
+            FreezePainting();
             try
             {
                 // Expand/Collapse
                 string[][] prevNodeNames;
                 bool[][] prevModelTreeStates = GetAllTreesExpandCollapseState(out prevNodeNames, remeshing);
                 Dictionary<string, bool> prevGeometryTreeState = GetStableTreeExpandCollapseState(cltvGeometry);
+                Dictionary<string, bool> prevModelTreeState = GetStableTreeExpandCollapseState(cltvModel);
                 //
                 cltvGeometry.BeginUpdate();
                 cltvModel.BeginUpdate();
@@ -3982,8 +4298,9 @@ namespace UserControls
                 // Geometry
                 SetStableTreeExpandCollapseState(cltvGeometry, prevGeometryTreeState);
                 // Model
-                if (prevModelTreeStates[1].Length == afterModelTreeStates[1].Length)
-                    SetTreeExpandCollapseState(cltvModel, prevModelTreeStates[1], remeshing);
+                bool sameModelNodes = prevModelTreeStates[1].Length == afterModelTreeStates[1].Length;
+                if (sameModelNodes) SetTreeExpandCollapseState(cltvModel, prevModelTreeStates[1], remeshing);
+                if (remeshing || !sameModelNodes) SetStableTreeExpandCollapseState(cltvModel, prevModelTreeState);
             }
             catch { }
             finally
@@ -3991,6 +4308,9 @@ namespace UserControls
                 cltvGeometry.EndUpdate();
                 cltvModel.EndUpdate();
                 cltvResults.EndUpdate();
+                RestoreTreeTopNode(cltvGeometry, geometryTopNodeIdentity);
+                RestoreTreeTopNode(cltvModel, modelTopNodeIdentity);
+                ResumePainting();
             }
         }
         private Dictionary<CodersLabTreeView, string[]> GetSelectedNodePaths()
@@ -4049,6 +4369,7 @@ namespace UserControls
         {
             if (_updateBatchCount == 0)
             {
+                FreezePainting();
                 foreach (CodersLabTreeView tree in new CodersLabTreeView[] { cltvGeometry, cltvModel, cltvResults })
                 {
                     tree.SuspendLayout();
@@ -4080,6 +4401,7 @@ namespace UserControls
                     tree.EndUpdate();
                     tree.ResumeLayout();
                 }
+                ResumePainting();
             }
         }
         public void AddTreeNode(ViewType view, NamedClass item, string parentName,
@@ -4420,9 +4742,18 @@ namespace UserControls
                 TreeNode secondNode = FindTreeNode(view, secondItemName, secondItem, parentName);
                 if (secondNode == null) return;
                 //
-                if (firstNode.Parent != secondNode.Parent) return;
+                TreeNode firstParent = firstNode.Parent;
+                TreeNode secondParent = secondNode.Parent;
+                if (firstParent == null || secondParent == null) return;
                 //
-                TreeNode parent = firstNode.Parent;
+                for (TreeNode node = firstParent; node != null; node = node.Parent)
+                {
+                    if (node == secondNode) return;
+                }
+                for (TreeNode node = secondParent; node != null; node = node.Parent)
+                {
+                    if (node == firstNode) return;
+                }
                 //
                 int firstIndex = firstNode.Index;
                 int secondIndex = secondNode.Index;
@@ -4430,15 +4761,15 @@ namespace UserControls
                 firstNode.Remove();
                 secondNode.Remove();
                 //
-                if (firstIndex < secondIndex)
+                if (firstParent != secondParent || firstIndex < secondIndex)
                 {
-                    parent.Nodes.Insert(firstIndex, secondNode);
-                    parent.Nodes.Insert(secondIndex, firstNode);
+                    firstParent.Nodes.Insert(firstIndex, secondNode);
+                    secondParent.Nodes.Insert(secondIndex, firstNode);
                 }
                 else
                 {
-                    parent.Nodes.Insert(secondIndex, firstNode);
-                    parent.Nodes.Insert(firstIndex, secondNode);
+                    secondParent.Nodes.Insert(secondIndex, firstNode);
+                    firstParent.Nodes.Insert(firstIndex, secondNode);
                 }
             }
             catch { }
@@ -4748,6 +5079,21 @@ namespace UserControls
                         if (singleSubPartName == null) itemNode.Expand();
                         else SetNodeStatus(itemNode);
                     }
+                    else if (context.View == ViewType.Geometry && value is GeometryPart shellPart &&
+                             shellPart.HasShellSubParts)
+                    {
+                        // The sub parts of a shell part are groups of its faces, each meshed into a mesh part of its own,
+                        // so the part is shown as a compound of them
+                        foreach (ShellSubPart shellSubPart in shellPart.ShellSubParts)
+                        {
+                            TreeNode subPartNode = itemNode.Nodes.Add(shellSubPart.Name);
+                            subPartNode.Name = subPartNode.Text;
+                            subPartNode.Tag = shellSubPart;
+                            SetNodeStatus(subPartNode);
+                        }
+                        SetNodeStatus(itemNode);
+                        itemNode.Expand();
+                    }
                 }
             }
         }
@@ -4937,8 +5283,18 @@ namespace UserControls
                                 if (bp is CompoundGeometryPart cgp && cgp.GetSingleSplitSubPartName() != null &&
                                     node.Nodes.Count > 0 && node.Nodes[0].Tag is BasePart cell)
                                     partType = cell.PartType;
+                                // A shell part with sub parts is shown as a compound of them
+                                bool shellCompound = bp is GeometryPart shellPart && shellPart.HasShellSubParts &&
+                                                     node.TreeView == cltvGeometry;
                                 //
-                                if (partType == PartType.Solid || partType == PartType.SolidAsShell)
+                                if (shellCompound)
+                                {
+                                    // The sub parts hold the transparency
+                                    if (((GeometryPart)bp).ShellSubParts.Any(shellSubPart => shellSubPart.Color.A == 255))
+                                        SetNodeImage(node, "Compound_shell.ico");
+                                    else SetNodeImage(node, "Compound_shell_transparent.ico");
+                                }
+                                else if (partType == PartType.Solid || partType == PartType.SolidAsShell)
                                 {
                                     if (bp.Color.A == 255) SetNodeImage(node, "Solid.ico");
                                     else SetNodeImage(node, "Solid_transparent.ico");
@@ -4965,6 +5321,11 @@ namespace UserControls
                             else if (node.Tag is Step)
                             {
                                 SetNodeImage(node, "Step.ico");
+                            }
+                            else if (node.Tag is ShellSubPart shellSubPart)
+                            {
+                                if (shellSubPart.Color.A == 255) SetNodeImage(node, "Shell.ico");
+                                else SetNodeImage(node, "Shell_transparent.ico");
                             }
                             else
                             {
@@ -5048,6 +5409,8 @@ namespace UserControls
                 case "Shell_transparent.ico":
                 case "Compound.ico":
                 case "Compound_transparent.ico":
+                case "Compound_shell.ico":
+                case "Compound_shell_transparent.ico":
                     return imageName.Replace(".ico", "_small_features.ico");
                 default:
                     return imageName;
@@ -5063,7 +5426,8 @@ namespace UserControls
         }
         private bool CheckNodeName(TreeNode node, string newName)
         {
-            if (_splitSubPartNodes.ContainsKey(node) || IsSinglePartSplitCompoundNode(node)) return true;
+            if (_splitSubPartNodes.ContainsKey(node) || node.Tag is ShellSubPart ||
+                IsSinglePartSplitCompoundNode(node)) return true;
             //
             if (_orderedDictionaryGroups.TryGetValue(node, out OrderedDictionaryGroupInfo groupInfo))
             {
@@ -5379,6 +5743,7 @@ namespace UserControls
         {
             if (_orderedDictionaryGroups.ContainsKey(node)) return true;
             else if (_splitSubPartNodes.ContainsKey(node)) return true;
+            else if (node.Tag is ShellSubPart) return true;
             else if (node.Tag is BasePart) return true;
             else if (node.Tag is MeshSetupItem) return true;
             //
@@ -5474,6 +5839,7 @@ namespace UserControls
         private bool CanHide(object item)
         {
             if (item is BasePart) return true;
+            else if (item is ShellSubPart) return true;
             else if (item is FeReferencePoint) return true;
             else if (item is CoordinateSystem) return true;
             else if (item is Constraint) return true;
@@ -5489,6 +5855,7 @@ namespace UserControls
             if (node.Tag is MeshSetupItem) return true;
             else if (node.Tag is MeshPart) return true;
             else if (node.Tag is Material) return true;
+            else if (node.Tag is Section) return true;
             else if (node.Tag is MaterialOrientation) return true;
             else if (node.Tag is Constraint) return true;
             else if (node.Tag is ContactPair) return true;

@@ -37,6 +37,14 @@ namespace CaeMesh
         private readonly List<int> _nodeStarts = new List<int>();
         private readonly List<int> _nodeCounts = new List<int>();
         private readonly List<int> _nodeChildren = new List<int>();
+        // The tree as the size callback reads it: the boxes six by six, and the points in the order of the leaves
+        private double[] _boxes;
+        private double[] _minSizes;
+        private int[] _starts;
+        private int[] _counts;
+        private int[] _children;
+        private double[] _leafCoor;
+        private double[] _leafSizes;
 
 
         // Properties
@@ -51,22 +59,52 @@ namespace CaeMesh
             _sizes = sizes;
             _pointIds = Enumerable.Range(0, sizes.Length).ToArray();
             if (sizes.Length > 0) Build(0, sizes.Length, 0);
+            //
+            _boxes = new double[6 * _nodeBoxes.Count];
+            for (int i = 0; i < _nodeBoxes.Count; i++) Array.Copy(_nodeBoxes[i], 0, _boxes, 6 * i, 6);
+            _minSizes = _nodeMinSizes.ToArray();
+            _starts = _nodeStarts.ToArray();
+            _counts = _nodeCounts.ToArray();
+            _children = _nodeChildren.ToArray();
+            _leafCoor = new double[coor.Length];
+            _leafSizes = new double[sizes.Length];
+            for (int i = 0; i < sizes.Length; i++)
+            {
+                Array.Copy(coor, 3 * _pointIds[i], _leafCoor, 3 * i, 3);
+                _leafSizes[i] = sizes[_pointIds[i]];
+            }
         }
 
 
         // Methods
         /// <summary>
         /// The sizes of the curve mesh there is: one at the middle of every line element, as long as the element. Elements
-        /// as long as the maximum size grade nothing and are left out.
+        /// as long as the maximum size grade nothing and are left out, and so are the excluded curves. The given points
+        /// with their sizes are graded from as well: the element sizes set on faces, which the curve mesh carries only on
+        /// the edges of the faces.
         /// </summary>
-        public static GmshSizeGrading FromCurveMesh(double grading, double maxSize)
+        public static GmshSizeGrading FromCurveMesh(double grading, double maxSize, ICollection<int> excludedCurveIds = null,
+                                                    double[] pointCoor = null, double[] pointSizes = null)
         {
             List<double> coor = new List<double>();
             List<double> sizes = new List<double>();
+            if (pointCoor != null && pointSizes != null && pointCoor.Length == 3 * pointSizes.Length)
+            {
+                for (int i = 0; i < pointSizes.Length; i++)
+                {
+                    if (pointSizes[i] <= 0 || pointSizes[i] >= maxSize) continue;
+                    coor.Add(pointCoor[3 * i]);
+                    coor.Add(pointCoor[3 * i + 1]);
+                    coor.Add(pointCoor[3 * i + 2]);
+                    sizes.Add(pointSizes[i]);
+                }
+            }
             Tuple<int, int>[] curveDimTags;
             Gmsh.Model.GetEntities(out curveDimTags, 1);
             foreach (var curveDimTag in curveDimTags)
             {
+                if (excludedCurveIds != null && excludedCurveIds.Contains(curveDimTag.Item2)) continue;
+                //
                 int[] elementTypes;
                 IntPtr[][] elementTags;
                 IntPtr[][] elementNodeTags;
@@ -108,46 +146,65 @@ namespace CaeMesh
         /// </summary>
         public double GetSize(int dim, int tag, double x, double y, double z, double lc)
         {
-            if (_sizes.Length == 0) return lc;
+            if (_sizes.Length == 0 || GetLowerBound(0, x, y, z) >= lc) return lc;
             return GetSize(0, x, y, z, lc);
         }
+        /// <summary>
+        /// The smallest size at the point from the points of a node whose lower bound is below the size found so far.
+        /// </summary>
         private double GetSize(int node, double x, double y, double z, double best)
         {
-            if (GetLowerBound(node, x, y, z) >= best) return best;
-            //
-            int child = _nodeChildren[node];
+            int child = _children[node];
             if (child < 0)
             {
-                int end = _nodeStarts[node] + _nodeCounts[node];
-                for (int i = _nodeStarts[node]; i < end; i++)
+                int end = _starts[node] + _counts[node];
+                for (int i = _starts[node]; i < end; i++)
                 {
-                    int id = _pointIds[i];
-                    double dx = _coor[3 * id] - x;
-                    double dy = _coor[3 * id + 1] - y;
-                    double dz = _coor[3 * id + 2] - z;
-                    double size = _sizes[id] + _grading * Math.Sqrt(dx * dx + dy * dy + dz * dz);
+                    double dx = _leafCoor[3 * i] - x;
+                    double dy = _leafCoor[3 * i + 1] - y;
+                    double dz = _leafCoor[3 * i + 2] - z;
+                    double size = _leafSizes[i] + _grading * Math.Sqrt(dx * dx + dy * dy + dz * dz);
                     if (size < best) best = size;
                 }
                 return best;
             }
             // The nearer child first, so that the farther one is more often passed over
-            int first = child;
-            int second = child + 1;
-            if (GetLowerBound(second, x, y, z) < GetLowerBound(first, x, y, z))
+            double firstBound = GetLowerBound(child, x, y, z);
+            double secondBound = GetLowerBound(child + 1, x, y, z);
+            if (secondBound < firstBound)
             {
-                first = child + 1;
-                second = child;
+                if (secondBound < best) best = GetSize(child + 1, x, y, z, best);
+                if (firstBound < best) best = GetSize(child, x, y, z, best);
             }
-            best = GetSize(first, x, y, z, best);
-            return GetSize(second, x, y, z, best);
+            else
+            {
+                if (firstBound < best) best = GetSize(child, x, y, z, best);
+                if (secondBound < best) best = GetSize(child + 1, x, y, z, best);
+            }
+            return best;
         }
         private double GetLowerBound(int node, double x, double y, double z)
         {
-            double[] box = _nodeBoxes[node];
-            double dx = Math.Max(0, Math.Max(box[0] - x, x - box[3]));
-            double dy = Math.Max(0, Math.Max(box[1] - y, y - box[4]));
-            double dz = Math.Max(0, Math.Max(box[2] - z, z - box[5]));
-            return _nodeMinSizes[node] + _grading * Math.Sqrt(dx * dx + dy * dy + dz * dz);
+            int b = 6 * node;
+            double dx = _boxes[b] - x;
+            if (dx < 0)
+            {
+                dx = x - _boxes[b + 3];
+                if (dx < 0) dx = 0;
+            }
+            double dy = _boxes[b + 1] - y;
+            if (dy < 0)
+            {
+                dy = y - _boxes[b + 4];
+                if (dy < 0) dy = 0;
+            }
+            double dz = _boxes[b + 2] - z;
+            if (dz < 0)
+            {
+                dz = z - _boxes[b + 5];
+                if (dz < 0) dz = 0;
+            }
+            return _minSizes[node] + _grading * Math.Sqrt(dx * dx + dy * dy + dz * dz);
         }
         /// <summary>
         /// Builds the node of the points from start on, split at the median of their widest direction, and returns its

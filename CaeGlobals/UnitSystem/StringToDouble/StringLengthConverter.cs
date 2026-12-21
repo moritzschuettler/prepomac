@@ -26,7 +26,8 @@ namespace CaeGlobals
         protected static LengthUnit _lengthUnit = LengthUnit.Meter;
 
 
-        // Properties                                                                                                               
+        // Properties
+        public static int UnitId { get { return (int)_lengthUnit; } }
         public static string GetUnitAbbreviation()
         {
             if ((int)_lengthUnit == MyUnit.NoUnit) return "";

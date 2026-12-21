@@ -12,6 +12,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using System.Runtime.Serialization;
 using CaeMesh;
 using System.ComponentModel;
 using CaeGlobals;
@@ -67,6 +68,15 @@ namespace CaeModel
 
 
         // Methods                                                                                                                  
+        [OnDeserialized]
+        private void ReplaceLegacyProperties(StreamingContext context)
+        {
+            if (_properties == null) return;
+            for (int i = 0; i < _properties.Count; i++)
+            {
+                if (_properties[i] is LegacyHyperelastic legacy) _properties[i] = legacy.Convert();
+            }
+        }
         public void AddProperty(MaterialProperty property)
         {
             if (IsElasticProperty(property))
@@ -77,14 +87,44 @@ namespace CaeModel
                         throw new CaeException("A material can contain only one elastic property.");
                 }
             }
+            if (property is Plastic && GetProperty<Hyperelastic>() != null ||
+                property is Hyperelastic && GetProperty<Plastic>() != null)
+                throw new CaeException(HyperelasticPlasticError);
             _properties.Add(property);
         }
-        private bool IsElasticProperty(MaterialProperty property)
+        public const string HyperelasticPlasticError = "A hyperelastic material cannot contain a plastic property.";
+        // A material that is not temperature dependent writes only the first row, so the temperatures of the other
+        // rows, which the dialog keeps hidden, are not checked
+        public void CheckTemperatures()
+        {
+            if (!_temperatureDependent) return;
+            //
+            foreach (MaterialProperty property in _properties)
+            {
+                if (property is Elastic elastic) elastic.CheckTemperatures();
+                else if (property is Density density) density.CheckTemperatures();
+                else if (property is ThermalExpansion thermalExpansion) thermalExpansion.CheckTemperatures();
+                else if (property is ThermalConductivity thermalConductivity) thermalConductivity.CheckTemperatures();
+                else if (property is SpecificHeat specificHeat) specificHeat.CheckTemperatures();
+            }
+        }
+        public bool TryCheckTemperatures()
+        {
+            try
+            {
+                CheckTemperatures();
+                return true;
+            }
+            catch (Exception) { return false; }
+        }
+        public static bool IsElasticProperty(MaterialProperty property)
         {
             return property is Elastic ||
                    property is ElasticEngineeringConstants ||
                    property is ElasticLamina ||
-                   property is ElasticWithDensity;
+                   property is ElasticWithDensity ||
+                   property is Hyperelastic ||
+                   property is Hyperfoam;
         }
         public MaterialProperty GetProperty<T>()
         {
@@ -159,6 +199,20 @@ namespace CaeModel
                     if (ewd.YoungsModulus.IsEquation()) return true;
                     if (ewd.PoissonsRatio.IsEquation()) return true;
                     if (ewd.Density.IsEquation()) return true;
+                }
+                else if (property is Hyperelastic he)
+                {
+                    for (int i = 0; i < he.CoefficientsTemp.Length; i++)
+                    {
+                        for (int j = 0; j < he.CoefficientsTemp[i].Length; j++)
+                        {
+                            if (he.CoefficientsTemp[i][j].IsEquation()) return true;
+                        }
+                    }
+                }
+                else if (property is Hyperfoam hf)
+                {
+                    if (hf.ContainsEquation()) return true;
                 }
                 else if (property is Plastic pl)
                 {

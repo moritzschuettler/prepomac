@@ -73,6 +73,15 @@ namespace CaeModel
 
 
         // Methods
+        public bool ContainsEquation()
+        {
+            foreach (EquationContainer container in new EquationContainer[] { _mu1, _alpha1, _nu1, _mu2, _alpha2, _nu2,
+                                                                              _mu3, _alpha3, _nu3 })
+            {
+                if (container != null && container.IsEquation()) return true;
+            }
+            return false;
+        }
         public override void CheckEquations()
         {
             _mu1.CheckEquation();

@@ -62,6 +62,11 @@ namespace CaeMesh
         public bool TransfiniteSubmapped { get { return _transfiniteSubmapped; } set { _transfiniteSubmapped = value; } }
         public double TransfiniteAngleDeg { get { return _transfiniteAngleDeg; } set { _transfiniteAngleDeg = value; } }
         public double TransfiniteAngleRad { get { return _transfiniteAngleDeg * Math.PI / 180; } }
+        public double TransfiniteMinAngleDeg
+        {
+            get { return 180 - _transfiniteAngleDeg; }
+            set { _transfiniteAngleDeg = 180 - value; }
+        }
         public GmshOptimizeFirstOrderShellEnum OptimizeFirstOrderShell
         {
             get { return _optimizeFirstOrderShell; }
@@ -196,7 +201,7 @@ namespace CaeMesh
             _transfiniteThreeSided = TransfiniteThreeSidedEnum.Mapped;
             _transfiniteFourSided = true;
             _transfiniteSubmapped = true;
-            _transfiniteAngleDeg = 135;
+            _transfiniteAngleDeg = 150;
             _optimizeFirstOrderShell = GmshOptimizeFirstOrderShellEnum.None;
             _optimizeFirstOrderSolid = GmshOptimizeFirstOrderSolidEnum.None;
             _optimizeHighOrder = GmshOptimizeHighOrderEnum.None;

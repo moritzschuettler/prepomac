@@ -157,7 +157,7 @@ namespace PrePoMax.Forms
                 {
                     ContactPair = new ContactPair(GetContactPairName(), surfaceInteractionNames[0], "", RegionTypeEnum.Selection,
                                                   "", RegionTypeEnum.Selection);
-                    ContactPair.MasterColor = _controller.Settings.Pre.ConstraintSymbolColor;
+                    ContactPair.MasterColor = _controller.Settings.Color.ConstraintSymbolColor;
                     ContactPair.SlaveColor = ContactPair.MasterColor;
                     //
                     _viewContactPair.PopulateDropDownLists(surfaceInteractionNames, surfaceNames);

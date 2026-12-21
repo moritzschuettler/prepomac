@@ -56,13 +56,13 @@ box_selection = pmx.create.selection_by_ids('geometry', 'geometry', 'parts', [bo
 cylinder_selection = pmx.create.selection_by_ids('geometry', 'geometry', 'parts', [cylinder.id])
 items = pmx.model.mesh.setup_items
 items.add_tetrahedral_gmsh('%(tetrahedral)s', cylinder_selection, algorithm_recombine='Blossom',
-                           recombine_min_quality=0.2, transfinite_four_sided=True, transfinite_angle_deg=150.0,
+                           recombine_min_quality=0.2, transfinite_four_sided=True, transfinite_min_angle_deg=30.0,
                            optimize_high_order='HighOrder')
-items.add_transfinite_mesh('%(transfinite)s', box_selection, recombine=True, transfinite_angle_deg=110.0)
+items.add_transfinite_mesh('%(transfinite)s', box_selection, recombine=True, transfinite_min_angle_deg=70.0)
 items.add_transfinite_mesh('%(transfinite_off)s', box_selection, recombine=False)
 items.add_sweep_mesh('%(sweep)s', pmx.create.selection_by_ids('geometry', 'geometry_surfaces', 'surfaces',
                                                              {box.id: [5]}),
-                     transfinite_four_sided=True, transfinite_submapped=False, transfinite_angle_deg=100.0)
+                     transfinite_four_sided=True, transfinite_submapped=False, transfinite_min_angle_deg=80.0)
 items.replace_sweep_mesh('%(sweep)s', algorithm_2d='QuadWild', algorithm_recombine='Blossom',
                          recombine_min_quality=0.3, optimize_first_order_shell='Laplace2D')
 items.add_meshing_parameters('%(parameters)s', cylinder_selection, relative_size=True, factor_max=0.2,
@@ -72,7 +72,7 @@ shell = [part for part in pmx.model.geometry.parts if part.part_type == 'Shell']
 shell_selection = pmx.create.selection_by_ids('geometry', 'geometry', 'parts', [shell.id])
 items.add_shell_gmsh('%(shell)s', shell_selection, transfinite_three_sided='No', transfinite_four_sided=False,
                      transfinite_submapped=False)
-items.replace_shell_gmsh('%(shell)s', transfinite_submapped=True, transfinite_angle_deg=125.0)
+items.replace_shell_gmsh('%(shell)s', transfinite_submapped=True, transfinite_min_angle_deg=55.0)
 steps = pmx.model.steps
 steps.add_heat_transfer('%(heat_transfer)s')
 steps.add_uncoupled_temp_disp('%(uncoupled)s', deltmx=5.0)
@@ -82,13 +82,13 @@ steps.replace_coupled_temp_disp('%(coupled)s', deltmx=float('inf'))
        "sweep": SWEEP, "parameters": PARAMETERS, "heat_transfer": HEAT_TRANSFER, "uncoupled": UNCOUPLED,
        "coupled": COUPLED, "shell": SHELL, "shell_model": os.path.join(MODELS, SHELL_MODEL)}
 CHECKED = [(TETRAHEDRAL, ["algorithm_recombine", "recombine_min_quality", "transfinite_four_sided",
-                          "transfinite_angle_deg", "optimize_high_order"]),
-           (TRANSFINITE, ["recombine", "transfinite_angle_deg"]),
+                          "transfinite_min_angle_deg", "optimize_high_order"]),
+           (TRANSFINITE, ["recombine", "transfinite_min_angle_deg"]),
            (TRANSFINITE_OFF, ["recombine"]),
            (SWEEP, ["algorithm_2d", "algorithm_recombine", "recombine_min_quality", "optimize_first_order_shell",
-                    "transfinite_four_sided", "transfinite_submapped", "transfinite_angle_deg"]),
+                    "transfinite_four_sided", "transfinite_submapped", "transfinite_min_angle_deg"]),
            (SHELL, ["transfinite_three_sided", "transfinite_four_sided", "transfinite_submapped",
-                    "transfinite_angle_deg"]),
+                    "transfinite_min_angle_deg"]),
            (PARAMETERS, ["relative_size", "factor_max", "factor_min", "max_size", "min_size"])]
 STEPS = {HEAT_TRANSFER: "inf", UNCOUPLED: "5.0", COUPLED: "inf"}
 
@@ -231,7 +231,7 @@ def main():
     check(os.path.exists(os.path.join(MODELS, MODEL)), "the " + MODEL + " fixture is missing from " + MODELS)
     source, recorded = record()
     # An argument the API does not take is ignored rather than refused, so the recording is checked first
-    check(recorded[TETRAHEDRAL]["transfinite_angle_deg"] == "150.0",
+    check(recorded[TETRAHEDRAL]["transfinite_min_angle_deg"] == "30.0",
           "the tetrahedral item did not take its transfinite angle: " + str(recorded[TETRAHEDRAL]))
     check(recorded[TRANSFINITE_OFF]["recombine"] == "False",
           "the transfinite item did not take recombine=False: " + str(recorded[TRANSFINITE_OFF]))
@@ -244,7 +244,7 @@ def main():
           "the relative meshing parameters did not take their sizes: " + str(recorded[PARAMETERS]))
     # The angle a replace sets is used only through the submapped faces the same replace turns on, so the journal
     # must write the switch the replace was given, though it is the default
-    check(recorded[SHELL]["transfinite_submapped"] == "True" and recorded[SHELL]["transfinite_angle_deg"] == "125.0",
+    check(recorded[SHELL]["transfinite_submapped"] == "True" and recorded[SHELL]["transfinite_min_angle_deg"] == "55.0",
           "the shell item did not take its submapped faces and angle: " + str(recorded[SHELL]))
     check(recorded[SWEEP]["transfinite_submapped"] == "False",
           "the sweep item did not take transfinite_submapped=False: " + str(recorded[SWEEP]))

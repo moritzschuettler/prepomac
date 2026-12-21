@@ -84,15 +84,16 @@ namespace PrePoMax.Forms
         }
         //
         [Category("Mesh type")]
-        [OrderedDisplayName(3, 10, "Transfinite threshold angle")]
-        [Description("A vertex is a corner of a structured face where its edges meet at this angle or sharper; " +
-                     "flatter joints are inside a side.")]
+        [OrderedDisplayName(3, 10, "Transfinite min angle")]
+        [Description("A vertex is a corner of a structured face where its edges meet at 180° minus this angle or " +
+                     "sharper; flatter joints are inside a side. Faces with a corner sharper than this angle are " +
+                     "meshed without the structured grid.")]
         [TypeConverter(typeof(StringAngleDegConverter))]
         [Id(4, 4)]
-        public double TransfiniteAngleDeg
+        public double TransfiniteMinAngleDeg
         {
-            get { return _netgenMesh.TransfiniteAngleDeg; }
-            set { _netgenMesh.TransfiniteAngleDeg = value; }
+            get { return _netgenMesh.TransfiniteMinAngleDeg; }
+            set { _netgenMesh.TransfiniteMinAngleDeg = value; }
         }
 
 
@@ -119,7 +120,7 @@ namespace PrePoMax.Forms
         }
         private void UpdateVisibility()
         {
-            _dctd.GetProperty(nameof(TransfiniteAngleDeg)).SetIsBrowsable(
+            _dctd.GetProperty(nameof(TransfiniteMinAngleDeg)).SetIsBrowsable(
                 _netgenMesh.IsTransfiniteThreeSided || _netgenMesh.TransfiniteFourSided);
         }
     }

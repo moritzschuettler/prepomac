@@ -190,10 +190,11 @@ namespace PrePoMax.Python
             _controller.MergeCoincidentNodesCommand(mergeCoincidentNodes);
         }
         public void CreateElementSetFromElementQuality(string name, string elementQualityMetric,
-                                                       string[] partNames, bool largerThan, double limit)
+                                                       string[] partNames, bool largerThan, double limit,
+                                                       ElementShapeEnum elementShapes)
         {
             _controller.CreateElementSetFromElementQualityCommand(name, elementQualityMetric, partNames,
-                                                                  largerThan, limit);
+                                                                  largerThan, limit, elementShapes);
         }
         // Part element types
         public PartProperties GetModelPartProperties(string partName)
@@ -257,6 +258,10 @@ namespace PrePoMax.Python
         {
             _controller.CreateAndImportCompoundPartCommand(partNames);
         }
+        public void CreateAndImportMergedCompoundPart(string[] partNames)
+        {
+            _controller.CreateAndImportCompoundPartCommand(partNames, true);
+        }
         public void RegenerateCompoundParts(string[] compoundPartNames)
         {
             _controller.RegenerateCompoundPartsCommand(compoundPartNames);
@@ -299,6 +304,37 @@ namespace PrePoMax.Python
         public void RenameSplitSubPart(string compoundPartName, string oldSubPartName, string newSubPartName)
         {
             _controller.RenameSplitSubPartCommand(compoundPartName, oldSubPartName, newSubPartName);
+        }
+        public void MoveShellFacesToSubPart(GeometrySelection geometrySelection, string subPartName)
+        {
+            _controller.MoveShellFacesToSubPartCommand(geometrySelection, subPartName);
+        }
+        public void RenameShellSubPart(string partName, string oldSubPartName, string newSubPartName)
+        {
+            _controller.RenameShellSubPartCommand(partName, oldSubPartName, newSubPartName);
+        }
+        public void MergeShellSubParts(string partName, string[] subPartNames)
+        {
+            try
+            {
+                _controller.MergeShellSubPartsCommand(partName, subPartNames);
+            }
+            catch (CaeException ex)
+            {
+                throw new PythonAPIException(ex.Message);
+            }
+        }
+        public string[] ExtractSubPartsToParts(string[] subPartNames)
+        {
+            try
+            {
+                _controller.CheckExtractSubPartsToParts(subPartNames);
+                return _controller.ExtractSubPartsToPartsCommand(subPartNames);
+            }
+            catch (CaeException ex)
+            {
+                throw new PythonAPIException(ex.Message);
+            }
         }
         public string GroupSplitCells(string compoundPartName, string[] cellNames, string subPartName)
         {

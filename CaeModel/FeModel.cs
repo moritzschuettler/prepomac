@@ -379,6 +379,7 @@ namespace CaeModel
                     // Check equations
                     valid &= property.TryCheckEquations();
                 }
+                valid &= material.TryCheckTemperatures();
                 //
                 SetItemValidity(null, material, valid, items);
                 if (!valid && material.Active) invalidItems.Add("Material: " + material.Name);
@@ -962,6 +963,8 @@ namespace CaeModel
             {
                 if (property is Elastic elastic && elastic.YoungsPoissonsTemp.Length > 0 &&
                     elastic.YoungsPoissonsTemp[0].Length > 0) return elastic.YoungsPoissonsTemp[0][0].Value;
+                if (property is Hyperelastic hyperelastic && hyperelastic.CoefficientsTemp.Length > 0)
+                    return hyperelastic.GetInitialYoungsModulus(0);
             }
             return 0;
         }
@@ -1259,7 +1262,8 @@ namespace CaeModel
             }
             else if (load is GravityLoad gl)
             {
-                valid = (gl.RegionType == RegionTypeEnum.PartName && _mesh.Parts.ContainsValidKey(gl.RegionName)) ||
+                valid = (gl.RegionType == RegionTypeEnum.WholeModel && IsWholeModelRegionValid(true)) ||
+                        (gl.RegionType == RegionTypeEnum.PartName && _mesh.Parts.ContainsValidKey(gl.RegionName)) ||
                         (gl.RegionType == RegionTypeEnum.ElementSetName && _mesh.ElementSets.ContainsValidKey(gl.RegionName)) ||
                         (gl.RegionType == RegionTypeEnum.MassSection && _sections.ContainsValidKey(gl.RegionName)) ||
                         (gl.RegionType == RegionTypeEnum.Selection && _mesh.GetPartNamesFromPartIds(gl.CreationIds) != null &&
@@ -1267,7 +1271,8 @@ namespace CaeModel
             }
             else if (load is CentrifLoad cf)
             {
-                valid = (cf.RegionType == RegionTypeEnum.PartName && _mesh.Parts.ContainsValidKey(cf.RegionName)) ||
+                valid = (cf.RegionType == RegionTypeEnum.WholeModel && IsWholeModelRegionValid(true)) ||
+                        (cf.RegionType == RegionTypeEnum.PartName && _mesh.Parts.ContainsValidKey(cf.RegionName)) ||
                         (cf.RegionType == RegionTypeEnum.ElementSetName && _mesh.ElementSets.ContainsValidKey(cf.RegionName)) ||
                         (cf.RegionType == RegionTypeEnum.MassSection && _sections.ContainsValidKey(cf.RegionName)) ||
                         (cf.RegionType == RegionTypeEnum.Selection && _mesh.GetPartNamesFromPartIds(cf.CreationIds) != null &&
@@ -1275,7 +1280,8 @@ namespace CaeModel
             }
             else if (load is BodyForce bfl)
             {
-                valid = (bfl.RegionType == RegionTypeEnum.PartName && _mesh.Parts.ContainsValidKey(bfl.RegionName)) ||
+                valid = (bfl.RegionType == RegionTypeEnum.WholeModel && IsWholeModelRegionValid(false)) ||
+                        (bfl.RegionType == RegionTypeEnum.PartName && _mesh.Parts.ContainsValidKey(bfl.RegionName)) ||
                         (bfl.RegionType == RegionTypeEnum.ElementSetName && _mesh.ElementSets.ContainsValidKey(bfl.RegionName)) ||
                         (bfl.RegionType == RegionTypeEnum.Selection && _mesh.GetPartNamesFromPartIds(bfl.CreationIds) != null &&
                         _mesh.GetPartNamesFromPartIds(bfl.CreationIds).Length == bfl.CreationIds.Length);
@@ -1354,9 +1360,42 @@ namespace CaeModel
                    (materialOrientation.RegionType == RegionTypeEnum.ElementSetName &&
                     _mesh.ElementSets.ContainsValidKey(materialOrientation.RegionName));
         }
+        // A whole model load acts on every active part, also on one without a density, so that the solver reports it,
+        // and a load that acts on a mass also on every mass section
+        public string[] GetWholeModelPartNames()
+        {
+            List<string> partNames = new List<string>();
+            if (_mesh == null) return partNames.ToArray();
+            //
+            foreach (var entry in _mesh.Parts)
+            {
+                if (entry.Value.Active) partNames.Add(entry.Key);
+            }
+            return partNames.ToArray();
+        }
+        public MassSection[] GetWholeModelMassSections()
+        {
+            List<MassSection> massSections = new List<MassSection>();
+            foreach (var entry in _sections)
+            {
+                if (entry.Value is MassSection massSection && massSection.Active && massSection.Valid)
+                    massSections.Add(massSection);
+            }
+            return massSections.ToArray();
+        }
+        public bool IsWholeModelRegionValid(bool includeMassSections)
+        {
+            return GetWholeModelPartNames().Length > 0 || (includeMassSections && GetWholeModelMassSections().Length > 0);
+        }
         public int[] GetElementIdsOfRegion(IMultiRegion region)
         {
-            if (region.RegionType == RegionTypeEnum.PartName)
+            if (region.RegionType == RegionTypeEnum.WholeModel)
+            {
+                List<int> elementIds = new List<int>();
+                foreach (var partName in GetWholeModelPartNames()) elementIds.AddRange(_mesh.Parts[partName].Labels);
+                return elementIds.ToArray();
+            }
+            else if (region.RegionType == RegionTypeEnum.PartName)
                 return _mesh.Parts[region.RegionName].Labels;
             else if (region.RegionType == RegionTypeEnum.ElementSetName)
             {
@@ -1383,6 +1422,127 @@ namespace CaeModel
                     elementOrientations[elementId] = entry.Value;
             }
             return elementOrientations;
+        }
+        // Returns the items that the given items use and the items that use them, one level deep in both directions,
+        // so that the model tree can show the connections between items
+        public NamedClass[] GetRelatedItems(NamedClass[] items)
+        {
+            if (items == null || items.Length == 0) return new NamedClass[0];
+            //
+            HashSet<NamedClass> focusItems = new HashSet<NamedClass>(items);
+            HashSet<NamedClass> relatedItems = new HashSet<NamedClass>();
+            foreach (NamedClass item in GetItemsThatReferenceOtherItems())
+            {
+                List<NamedClass> referencedItems = GetReferencedItems(item);
+                if (focusItems.Contains(item)) relatedItems.UnionWith(referencedItems);
+                //
+                foreach (NamedClass referencedItem in referencedItems)
+                {
+                    if (focusItems.Contains(referencedItem))
+                    {
+                        relatedItems.Add(item);
+                        break;
+                    }
+                }
+            }
+            relatedItems.ExceptWith(focusItems);
+            //
+            return relatedItems.ToArray();
+        }
+        private List<NamedClass> GetItemsThatReferenceOtherItems()
+        {
+            List<NamedClass> items = new List<NamedClass>();
+            if (_mesh != null)
+            {
+                items.AddRange(_mesh.Surfaces.Values);
+                items.AddRange(_mesh.ReferencePoints.Values);
+            }
+            items.AddRange(_sections.Values);
+            items.AddRange(_materialOrientations.Values);
+            items.AddRange(_constraints.Values);
+            items.AddRange(_contactPairs.Values);
+            items.AddRange(_distributions.Values);
+            items.AddRange(_initialConditions.Values);
+            foreach (Step step in _stepCollection.StepsList)
+            {
+                items.AddRange(step.HistoryOutputs.Values);
+                items.AddRange(step.BoundaryConditions.Values);
+                items.AddRange(step.Loads.Values);
+                items.AddRange(step.DefinedFields.Values);
+            }
+            return items;
+        }
+        private List<NamedClass> GetReferencedItems(NamedClass item)
+        {
+            List<NamedClass> referencedItems = new List<NamedClass>();
+            //
+            if (item is IMultiRegion multiRegion)
+                AddRegionItem(multiRegion.RegionType, multiRegion.RegionName, referencedItems);
+            if (item is IMasterSlaveMultiRegion masterSlaveMultiRegion)
+            {
+                AddRegionItem(masterSlaveMultiRegion.MasterRegionType, masterSlaveMultiRegion.MasterRegionName,
+                              referencedItems);
+                AddRegionItem(masterSlaveMultiRegion.SlaveRegionType, masterSlaveMultiRegion.SlaveRegionName,
+                              referencedItems);
+            }
+            if (item is IDistribution distributionItem)
+                AddNamedItem(_distributions, distributionItem.DistributionName, referencedItems);
+            //
+            if (item is CompositeShellSection compositeShellSection)
+            {
+                foreach (string materialName in compositeShellSection.GetMaterialNames())
+                    AddNamedItem(_materials, materialName, referencedItems);
+            }
+            else if (item is Section section) AddNamedItem(_materials, section.MaterialName, referencedItems);
+            else if (item is ContactPair contactPair)
+                AddNamedItem(_surfaceInteractions, contactPair.SurfaceInteractionName, referencedItems);
+            else if (item is BoundaryCondition boundaryCondition)
+            {
+                AddNamedItem(_amplitudes, boundaryCondition.AmplitudeName, referencedItems);
+                if (_mesh != null)
+                    AddNamedItem(_mesh.CoordinateSystems, boundaryCondition.CoordinateSystemName, referencedItems);
+            }
+            else if (item is Load load)
+            {
+                AddNamedItem(_amplitudes, load.AmplitudeName, referencedItems);
+                if (_mesh != null) AddNamedItem(_mesh.CoordinateSystems, load.CoordinateSystemName, referencedItems);
+            }
+            else if (item is DefinedField definedField)
+                AddNamedItem(_amplitudes, definedField.AmplitudeName, referencedItems);
+            else if (item is MaterialOrientation materialOrientation)
+            {
+                if (_mesh != null)
+                    AddNamedItem(_mesh.CoordinateSystems, materialOrientation.CoordinateSystemName, referencedItems);
+            }
+            else if (item is Distribution distribution)
+            {
+                if (_mesh != null)
+                    AddNamedItem(_mesh.CoordinateSystems, distribution.CoordinateSystemName, referencedItems);
+            }
+            else if (item is FeSurface surface && surface.CreatedFrom == FeSurfaceCreatedFrom.NodeSet)
+            {
+                if (_mesh != null) AddNamedItem(_mesh.NodeSets, surface.CreatedFromNodeSetName, referencedItems);
+            }
+            //
+            return referencedItems;
+        }
+        private void AddRegionItem(RegionTypeEnum regionType, string regionName, List<NamedClass> items)
+        {
+            if (regionType == RegionTypeEnum.ContactPair) AddNamedItem(_contactPairs, regionName, items);
+            if (_mesh == null) return;
+            //
+            if (regionType == RegionTypeEnum.PartName) AddNamedItem(_mesh.Parts, regionName, items);
+            else if (regionType == RegionTypeEnum.NodeSetName) AddNamedItem(_mesh.NodeSets, regionName, items);
+            else if (regionType == RegionTypeEnum.ElementSetName) AddNamedItem(_mesh.ElementSets, regionName, items);
+            else if (regionType == RegionTypeEnum.SurfaceName) AddNamedItem(_mesh.Surfaces, regionName, items);
+            else if (regionType == RegionTypeEnum.ReferencePointName)
+                AddNamedItem(_mesh.ReferencePoints, regionName, items);
+        }
+        private static void AddNamedItem<T>(IDictionary<string, T> dictionary, string name, List<NamedClass> items)
+            where T : NamedClass
+        {
+            if (string.IsNullOrEmpty(name)) return;
+            if (dictionary.TryGetValue(name, out T item)) items.Add(item);
         }
         public bool RegionValid(IMultiRegion multiRegion)
         {
@@ -2505,7 +2665,7 @@ namespace CaeModel
                 mesh.Parts.Add(subPartMesh.Name, subPartMesh);
             }
         }
-        private void FillMissingGeometryDataOfMeshPart(FeMesh mesh, string meshPartName, string geometryPartName)
+        public void FillMissingGeometryDataOfMeshPart(FeMesh mesh, string meshPartName, string geometryPartName)
         {
             BasePart meshPart;
             BasePart geometryPart;
@@ -2909,12 +3069,17 @@ namespace CaeModel
                 foreach (var entry in _geometry.Parts)
                 {
                     if (excludedLinkedGroupId.HasValue &&
-                        entry.Value is CompoundGeometryPart compoundPart &&
-                        compoundPart.LinkedGroupId == excludedLinkedGroupId.Value)
+                        entry.Value is GeometryPart linkedPart && linkedPart.HasLinkedGroup &&
+                        linkedPart.LinkedGroupId == excludedLinkedGroupId.Value)
+                    {
+                        names.UnionWith(linkedPart.GetShellSubPartNames());
                         continue;
+                    }
                     names.Add(entry.Key);
                     if (entry.Value is CompoundGeometryPart splitCompoundPart)
                         names.UnionWith(splitCompoundPart.GetSplitSubPartNames());
+                    if (entry.Value is GeometryPart shellPart)
+                        names.UnionWith(shellPart.GetShellSubPartNames());
                 }
                 AddOrderedDictionaryGroupNames(_geometry.Parts.GetItemLayoutSnapshot().Nodes, names,
                                                excludedLinkedGroupId);
@@ -2949,6 +3114,8 @@ namespace CaeModel
                 {
                     if (entry.Value is CompoundGeometryPart compoundPart)
                         reservedPartIds.UnionWith(compoundPart.GetSplitSubPartIds());
+                    if (entry.Value is GeometryPart shellPart && shellPart.HasShellSubParts)
+                        reservedPartIds.UnionWith(shellPart.ShellSubParts.Select(shellSubPart => shellSubPart.PartId));
                 }
             }
             if (_mesh != null && _mesh.Parts != null) reservedPartIds.UnionWith(_mesh.GetAllPartIds());
@@ -3745,13 +3912,15 @@ namespace CaeModel
                                    kept.Select(i => blocks.RevolveAxes[i]).ToArray());
         }
         /// <summary>
-        /// The swept blocks of the cells of a compound, every block that ends on the target of a revolved cell turned
-        /// round to start from it. A swept block may end on the source of a revolved block, which then reads what the
-        /// sweep leaves there, but two targets cannot meet, since both blocks build theirs. The sweep of a block
+        /// The swept blocks of the cells of a compound, every block that ends on the target or on a wall of a revolved
+        /// cell turned round to start from it. A swept block may end on the source of a revolved block, which then reads
+        /// what the sweep leaves there, but two targets cannot meet, since both blocks build theirs, and neither can
+        /// the target of a swept block and a wall of a revolved one, which it meshes again. The sweep of a block
         /// between two ends finds its source on its own and may run either way, as two straight pipes swept from their
         /// free ends towards the elbow between them do. A block is turned only when it runs from one surface to one
-        /// other in one layer and its source, which becomes its target, is shared with nothing or with the source of
-        /// a revolved cell, as in a ring of swept and revolved cells all turned one way round.
+        /// other in one layer and its source, which becomes its target, is shared with nothing, with the source of
+        /// a revolved cell, as in a ring of swept and revolved cells all turned one way round, or with the source of
+        /// another swept block, which it then feeds, as a corner of a plate under a wall swept up from the plate.
         /// </summary>
         private SweepBlocks GetSweptBlocksTurnedToRevolvedCells(GeometryPart[] cells, SweepBlocks blocks,
                                                                 Dictionary<int, SweepBlocks> followerBlocks)
@@ -3765,6 +3934,7 @@ namespace CaeModel
                                                                                    revolved.TargetSurfaceIds[0]));
             HashSet<int> revolvedSourceIds = new HashSet<int>(alignedBlocks.Values.SelectMany(revolved =>
                                                                                    revolved.SourceSurfaceIds[0]));
+            revolvedTargetIds.UnionWith(alignedBlocks.Values.SelectMany(revolved => revolved.SideSurfaceIds[0]));
             if (revolvedTargetIds.Count == 0) return blocks;
             //
             int twinId;
@@ -3778,7 +3948,9 @@ namespace CaeModel
             {
                 if (blocks.RevolveAxes[i] != null) continue;
                 if (sourceSurfaceIds[i].Length != 1 || targetSurfaceIds[i].Length != 1) continue;
-                if (twinSurfaceIds.TryGetValue(sourceSurfaceIds[i][0], out twinId) && !revolvedSourceIds.Contains(twinId))
+                if (twinSurfaceIds.TryGetValue(sourceSurfaceIds[i][0], out twinId) && !revolvedSourceIds.Contains(twinId) &&
+                    !sourceSurfaceIds.Where((surfaceIds, j) => j != i && blocks.RevolveAxes[j] == null)
+                                     .Any(surfaceIds => surfaceIds.Contains(twinId)))
                     continue;
                 if (!twinSurfaceIds.TryGetValue(targetSurfaceIds[i][0], out twinId) ||
                     !revolvedTargetIds.Contains(twinId)) continue;
@@ -4162,6 +4334,17 @@ namespace CaeModel
             foreach (var vertexId in sourceVertexIds) center = center + new Vec3D(_geometry.Nodes[vertexId].Coor);
             center = (1.0 / sourceVertexIds.Count) * center;
             Vec3D tangent = Vec3D.CrossProduct(direction, center - new Vec3D(axisCenter));
+            // A source with every vertex on the axis starts it in the middle of the nodes of its edges
+            if (tangent.Len == 0)
+            {
+                VisualizationData vis = part.Visualization;
+                int[] edgeNodeIds = vis.GetEdgeIdsForSurfaceIds(sourceSurfaceIds.ToArray())
+                                       .SelectMany(vis.GetOrderedNodeIdsForEdgeId).Distinct().ToArray();
+                center = new Vec3D();
+                foreach (var nodeId in edgeNodeIds) center = center + new Vec3D(_geometry.Nodes[nodeId].Coor);
+                center = (1.0 / edgeNodeIds.Length) * center;
+                tangent = Vec3D.CrossProduct(direction, center - new Vec3D(axisCenter));
+            }
             double[] arrowStart = null;
             double[] arrowDirection = null;
             if (tangent.Len > 0)
@@ -4178,20 +4361,20 @@ namespace CaeModel
                                    new double[][] { revolveAxis });
         }
         /// <summary>
-        /// The sources of a part or a compound, found by weighing every way every cell can be swept against the ways
-        /// of its neighbours. A cell has the ways its own seeds give it - every surface of it, grown over its plane as
-        /// a selected surface is - and the ways its neighbours can give it - from a target or a source they share
-        /// with it, or across a shared wall, from the surfaces continuing their source - and the ways those give in
-        /// turn; each is a block of the cell validated as a selected source is. Two cells agree on a surface they
-        /// share as SweepCellCandidate tells, and SweepDirectionProblem finds the ways that sweep the most cells,
-        /// then continue one another across the most shared surfaces, and then score best, a cell it leaves out
-        /// being meshed by tetrahedra. The blocks are those of the chosen ways, in the order the cells feed one
-        /// another. A single part takes its best scored way, every way it has being kept as its directions. Cells
-        /// may feed one another round a ring, as the cells of a stack about an axis do, when the block feeding back
-        /// into the first cell of the ring has no other target, so that the mesher can close the ring on it; a
-        /// choice that cannot be ordered so is excluded and the problem solved again. A cell left unswept is named
-        /// in the error, with the blocks of the cells that are swept and what keeps every other cell out of the
-        /// sweep.
+        /// The sources of a part or a compound, found by weighing every way every cell can be swept against the ways of
+        /// its neighbours. A cell has the ways its own seeds give it - every surface of it, grown over its plane as a
+        /// selected surface is - and the ways its neighbours can give it - from a target or a source they share with
+        /// it, or across a shared wall, from the surfaces continuing their source - and the ways those give in turn;
+        /// each is a block of the cell validated as a selected source is. Two cells agree on a surface they share as
+        /// SweepCellCandidate tells, and SweepDirectionProblem finds the ways that sweep the most cells, then continue
+        /// one another across the most shared surfaces, then score best, and then sweep the cells sharing a wall from
+        /// the same end, a cell it leaves out being meshed by tetrahedra. The blocks are those of the chosen ways, in
+        /// the order the cells feed one another. A single part takes its best scored way, every way it has being kept
+        /// as its directions. Cells may feed one another round a ring, as the cells of a stack about an axis do, when
+        /// the block feeding back into the first cell of the ring has no other target, so that the mesher can close the
+        /// ring on it; a choice that cannot be ordered so is excluded and the problem solved again. A cell left unswept
+        /// is named in the error, with the blocks of the cells that are swept and what keeps every other cell out of
+        /// the sweep.
         /// </summary>
         private SweepDetectionData DetectPrismSweepSources(GeometryPart[] sweptParts, string stamp)
         {
@@ -4320,7 +4503,11 @@ namespace CaeModel
             double tolerance = 1E-3 * box.GetDiagonal();
             double[][] scores = candidates.Select(cellCandidates => cellCandidates.Select(c => c.Score).ToArray())
                                           .ToArray();
-            SweepDirectionProblem problem = new SweepDirectionProblem(scores);
+            int[][] reversedWays = candidates.Select(cellCandidates => cellCandidates.Select(candidate =>
+                cellCandidates.FindIndex(other => other.SourceSurfaceIds.SetEquals(candidate.TargetSurfaceIds) &&
+                                                  other.TargetSurfaceIds.SetEquals(candidate.SourceSurfaceIds)))
+                                                                                     .ToArray()).ToArray();
+            SweepDirectionProblem problem = new SweepDirectionProblem(scores, reversedWays);
             foreach (var entry in candidates.Any(cellCandidates => cellCandidates.Count > 0)
                                   ? twinSurfaceIds : new Dictionary<int, int>())
             {
@@ -4334,6 +4521,7 @@ namespace CaeModel
                 int surfaceB = FeMesh.GetItemIdFromGmshTopologyId(entry.Value);
                 bool[,] compatible = new bool[candidates[cellA].Count + 1, candidates[cellB].Count + 1];
                 bool[,] continuing = new bool[candidates[cellA].Count + 1, candidates[cellB].Count + 1];
+                bool[,] sameWay = new bool[candidates[cellA].Count + 1, candidates[cellB].Count + 1];
                 for (int a = 0; a <= candidates[cellA].Count; a++)
                 {
                     SweepCellCandidate candidateA = a < candidates[cellA].Count ? candidates[cellA][a] : null;
@@ -4346,9 +4534,11 @@ namespace CaeModel
                         compatible[a, b] = conflict == SweepCellConflictEnum.None;
                         continuing[a, b] = SweepCellCandidate.Continue(candidateA, surfaceA, candidateB, surfaceB,
                                                                       tolerance);
+                        sameWay[a, b] = SweepCellCandidate.AreSweptTheSameWay(candidateA, surfaceA, candidateB,
+                                                                             surfaceB, tolerance);
                     }
                 }
-                problem.AddSurface(cellA, cellB, compatible, continuing);
+                problem.AddSurface(cellA, cellB, compatible, continuing, sameWay);
             }
             // The blocks in the order the cells feed one another: a cell swept from the target of another after it
             int[] choices = Enumerable.Repeat(-1, numOfCells).ToArray();
@@ -4900,7 +5090,7 @@ namespace CaeModel
                 foreach (var edgeId in vertexIdEdgeIds[vertexId].OrderBy(id => id))
                 {
                     if (sourceEdgeIds.Contains(edgeId) || chainEdgeIds.Contains(edgeId)) continue;
-                    FollowSweepChain(vis, edgeId, vertexId, sourceEdgeIds, vertexIdEdgeIds, _sweepChainCosine,
+                    FollowSweepChain(part, maps, edgeId, vertexId, sourceEdgeIds, vertexIdEdgeIds, _sweepChainCosine,
                                      chainEdgeIds, out lastEdgeId, out lastVertexId, out _);
                     Vec3D direction = -1 * GetSweepEdgeTangent(vis, lastEdgeId, lastVertexId);
                     if (direction.Len == 0) continue;
@@ -5966,7 +6156,7 @@ namespace CaeModel
                     int lastEdgeId;
                     int lastVertexId;
                     double chainLength;
-                    FollowSweepChain(vis, edgeId, vertexId, sourceEdgeIds, vertexIdEdgeIds, _sweepChainCosine,
+                    FollowSweepChain(part, maps, edgeId, vertexId, sourceEdgeIds, vertexIdEdgeIds, _sweepChainCosine,
                                      chainEdgeIds, out lastEdgeId, out lastVertexId, out chainLength);
                     Vec3D chord = new Vec3D(_geometry.Nodes[lastVertexId].Coor) -
                                   new Vec3D(_geometry.Nodes[vertexId].Coor);
@@ -6684,7 +6874,7 @@ namespace CaeModel
                 foreach (var edgeId in vertexIdEdgeIds[vertexId].OrderBy(id => id))
                 {
                     if (sourceEdgeIds.Contains(edgeId) || chainEdgeIdSet.Contains(edgeId)) continue;
-                    FollowSweepChain(vis, edgeId, vertexId, sourceEdgeIds, vertexIdEdgeIds, chainCosine,
+                    FollowSweepChain(part, maps, edgeId, vertexId, sourceEdgeIds, vertexIdEdgeIds, chainCosine,
                                      chainEdgeIdSet, out _, out _, out _);
                 }
             }
@@ -6724,17 +6914,18 @@ namespace CaeModel
             chainEdgeIds = chainEdgeIdSet.OrderBy(id => id).ToArray();
             return null;
         }
-        private void FollowSweepChain(VisualizationData vis, int edgeId, int vertexId, HashSet<int> sourceEdgeIds,
-                                      Dictionary<int, HashSet<int>> vertexIdEdgeIds, double chainCosine,
-                                      HashSet<int> chainEdgeIds,
+        private void FollowSweepChain(GeometryPart part, SweepPartMaps maps, int edgeId, int vertexId,
+                                      HashSet<int> sourceEdgeIds, Dictionary<int, HashSet<int>> vertexIdEdgeIds,
+                                      double chainCosine, HashSet<int> chainEdgeIds,
                                       out int lastEdgeId, out int lastVertexId, out double chainLength)
         {
+            VisualizationData vis = part.Visualization;
             chainLength = 0;
             while (true)
             {
                 chainEdgeIds.Add(edgeId);
                 if (vis.EdgeLengths != null) chainLength += vis.EdgeLengths[edgeId];
-                int[] endVertexIds = vis.GetVertexNodeIdsForEdgeId(edgeId);
+                int[] endVertexIds = maps.GetEdgeVertexIds(part, edgeId);
                 int nextVertexId = endVertexIds[0] == vertexId ? endVertexIds[1] : endVertexIds[0];
                 lastEdgeId = edgeId;
                 lastVertexId = nextVertexId;
@@ -7334,7 +7525,7 @@ namespace CaeModel
             int maxNumDirectionEdges = -1;
             foreach (var edgeId in allConnectedEdgeIds)
             {
-                if (!TryGetRevolveMeshArcData(vis, new HashSet<int>() { edgeId }, surfaceVertices,
+                if (!TryGetRevolveMeshArcData(part, new HashSet<int>() { edgeId }, surfaceVertices,
                                               out _, out _, out double[] candidateAxisCenter,
                                               out double[] candidateAxisDirection))
                     continue;
@@ -7353,7 +7544,7 @@ namespace CaeModel
                 candidateNonAxisVertexIds.ExceptWith(candidateAxisNodeIds);
                 // Follow each revolved (direction) edge through the vertices where a revolved/side surface
                 // is split, so that the full swept angle is measured instead of only the first segment.
-                if (TryGetRevolveMeshArcDataAlongChains(vis, candidateNonAxisVertexIds,
+                if (TryGetRevolveMeshArcDataAlongChains(part, candidateNonAxisVertexIds,
                                               vertexIdConnectedEdgeIds, surfaceEdgeIds, surfaceVertices,
                                               vertexIdEdgeId, axisTolerance,
                                               out double candidateR, out double candidateArcAngleDeg,
@@ -7371,13 +7562,17 @@ namespace CaeModel
                     maxNumDirectionEdges = candidateChainEdgeIds.Count;
                 }
             }
+            if (directionEdgeIds == null &&
+                TryGetRevolveAxisOnSourceEdge(part, surfaceIds, surfaceVertices, surfaceEdgeIds, axisTolerance,
+                                              out r, out arcAngleDeg, out axisCenter, out axisDirection))
+                return null;
             // Preserve the previous validation for surfaces that do not touch the revolution axis.
             bool arcEdges;
             if (directionEdgeIds == null)
             {
                 directionEdgeIds = allConnectedEdgeIds;
                 axisNodeIds = new HashSet<int>();
-                arcEdges = TryGetRevolveMeshArcData(vis, directionEdgeIds, surfaceVertices,
+                arcEdges = TryGetRevolveMeshArcData(part, directionEdgeIds, surfaceVertices,
                                                     out r, out arcAngleDeg, out axisCenter, out axisDirection);
             }
             else arcEdges = true;
@@ -7388,6 +7583,104 @@ namespace CaeModel
             if (!AreNodesOnRevolveAxis(axisNodeIds, axisCenter, axisDirection, axisTolerance))
                 return "The selected surfaces contain a vertex without a direction edge that is not on the revolution axis.";
             return null;
+        }
+        /// <summary>
+        /// The axis and the angle of a revolution whose source has every vertex on one straight edge of it, as a half
+        /// disc turned about its diameter has: no edge leaves a vertex of the source along the revolution, so the axis
+        /// is the line of that edge, turned the way that leaves the source into the part, and the angle is the one the
+        /// source turns through onto the planar surface beyond the edge. The axis center is in the coordinates of the
+        /// geometry nodes.
+        /// </summary>
+        private bool TryGetRevolveAxisOnSourceEdge(GeometryPart part, HashSet<int> surfaceIds,
+                                                   HashSet<int> surfaceVertices, HashSet<int> surfaceEdgeIds,
+                                                   double axisTolerance, out double r, out double arcAngleDeg,
+                                                   out double[] axisCenter, out double[] axisDirection)
+        {
+            r = -1;
+            arcAngleDeg = -1;
+            axisCenter = null;
+            axisDirection = null;
+            //
+            VisualizationData vis = part.Visualization;
+            if (vis.EdgeTypes == null || vis.FaceTypes == null) return false;
+            // The cells of a surface point out of the part
+            Vec3D normal = new Vec3D();
+            foreach (var surfaceId in surfaceIds)
+            {
+                foreach (var cellId in vis.CellIdsByFace[surfaceId])
+                {
+                    int[] cell = vis.Cells[cellId];
+                    if (cell.Length < 3) continue;
+                    Vec3D a = new Vec3D(_geometry.Nodes[cell[0]].Coor);
+                    normal = normal + Vec3D.CrossProduct(new Vec3D(_geometry.Nodes[cell[1]].Coor) - a,
+                                                         new Vec3D(_geometry.Nodes[cell[2]].Coor) - a);
+                }
+            }
+            if (normal.Len == 0) return false;
+            normal.Normalize();
+            //
+            HashSet<int> sourceNodeIds = new HashSet<int>(surfaceEdgeIds.SelectMany(vis.GetOrderedNodeIdsForEdgeId));
+            foreach (var edgeId in surfaceEdgeIds.OrderBy(id => id))
+            {
+                if (vis.EdgeTypes[edgeId] != GeomCurveType.Line) continue;
+                //
+                int[] edgeNodeIds = vis.GetOrderedNodeIdsForEdgeId(edgeId);
+                Vec3D center = new Vec3D(_geometry.Nodes[edgeNodeIds[0]].Coor);
+                Vec3D direction = new Vec3D(_geometry.Nodes[edgeNodeIds[edgeNodeIds.Length - 1]].Coor) - center;
+                if (direction.Len <= axisTolerance) continue;
+                direction.Normalize();
+                if (surfaceVertices.Any(id => Vec3D.CrossProduct(new Vec3D(_geometry.Nodes[id].Coor) - center,
+                                                                 direction).Len > axisTolerance)) continue;
+                //
+                double sourceRadius;
+                Vec3D sourceRadial = GetFarthestRadial(sourceNodeIds, center, direction, out sourceRadius);
+                if (sourceRadius <= axisTolerance) continue;
+                if (Vec3D.DotProduct(Vec3D.CrossProduct(direction, sourceRadial), normal) > 0)
+                    direction = -1 * direction;
+                //
+                for (int surfaceId = 0; surfaceId < vis.FaceCount; surfaceId++)
+                {
+                    if (surfaceIds.Contains(surfaceId) || vis.FaceTypes[surfaceId] != GeomFaceType.Plane ||
+                        !vis.FaceEdgeIds[surfaceId].Contains(edgeId)) continue;
+                    //
+                    double targetRadius;
+                    Vec3D targetRadial = GetFarthestRadial(vis.FaceEdgeIds[surfaceId]
+                                                              .SelectMany(vis.GetOrderedNodeIdsForEdgeId),
+                                                           center, direction, out targetRadius);
+                    if (targetRadius <= axisTolerance) continue;
+                    //
+                    double angle = Math.Atan2(Vec3D.DotProduct(Vec3D.CrossProduct(sourceRadial, targetRadial), direction),
+                                              Vec3D.DotProduct(sourceRadial, targetRadial));
+                    if (angle < 0) angle += 2 * Math.PI;
+                    if (angle <= 1E-6 || angle >= 2 * Math.PI - 1E-6) continue;
+                    //
+                    r = 0.5 * sourceRadius;
+                    arcAngleDeg = angle * 180 / Math.PI;
+                    axisCenter = center.Coor;
+                    axisDirection = direction.Coor;
+                    return true;
+                }
+            }
+            return false;
+        }
+        /// <summary>
+        /// The unit vector square to the axis towards the node farthest from it, and its distance from the axis.
+        /// </summary>
+        private Vec3D GetFarthestRadial(IEnumerable<int> nodeIds, Vec3D axisCenter, Vec3D axisDirection,
+                                        out double radius)
+        {
+            radius = 0;
+            Vec3D farthest = null;
+            foreach (var nodeId in nodeIds)
+            {
+                Vec3D arm = new Vec3D(_geometry.Nodes[nodeId].Coor) - axisCenter;
+                Vec3D radial = arm - Vec3D.DotProduct(arm, axisDirection) * axisDirection;
+                if (radial.Len <= radius) continue;
+                radius = radial.Len;
+                farthest = radial;
+            }
+            if (farthest != null) farthest.Normalize();
+            return farthest;
         }
         /// <summary>
         /// Finds the surfaces a solid part is revolved from: a connected group of coplanar surfaces whose edges
@@ -7554,7 +7847,11 @@ namespace CaeModel
                 unmatchedVertexIds = reversedUnmatchedVertexIds;
                 reversed = true;
             }
-            if (!targetVertexIds.Except(boundaryVertexIds).Any())
+            // A source with every vertex on the axis, as a half disc turned about its diameter, ends on its own vertices
+            double angleRad = (reversed ? -angleDeg : angleDeg) * Math.PI / 180;
+            bool allOnAxis = boundaryVertexIds.All(id => GetDistanceFromAxis(_geometry.Nodes[id].Coor, center,
+                                                                             direction) <= tolerance);
+            if (!allOnAxis && !targetVertexIds.Except(boundaryVertexIds).Any())
                 return "The revolution of " + sourceNames + " about its axis ends on no vertices of the part " +
                        part.Name + ", so the part is not revolved from it.";
             // Every vertex lies on a circle a vertex of the source turns on
@@ -7594,7 +7891,9 @@ namespace CaeModel
                 //
                 surfaceVertexIds = surfaceIdVertexIds[surfaceId];
                 if (vis.FaceTypes[surfaceId] == GeomFaceType.Plane && surfaceVertexIds.IsSubsetOf(targetVertexIds) &&
-                    !surfaceVertexIds.IsSubsetOf(sourceVertexIds))
+                    (!surfaceVertexIds.IsSubsetOf(sourceVertexIds) ||
+                     (allOnAxis && IsSurfaceTurnedSource(part, sourceSurfaceIds, surfaceId, center, direction, angleRad,
+                                                         tolerance))))
                 {
                     targetSurfaceIds.Add(surfaceId);
                     continue;
@@ -7609,7 +7908,6 @@ namespace CaeModel
                        ", so the part is not revolved from it.";
             // A vertex splitting an edge of the source boundary is turned onto an edge of the target boundary
             HashSet<int> targetEdgeIds = vis.GetEdgeIdsForSurfaceIds(targetSurfaceIds.ToArray());
-            double angleRad = (reversed ? -angleDeg : angleDeg) * Math.PI / 180;
             foreach (var vertexId in unmatchedVertexIds)
             {
                 Vec3D turned = RotateAboutAxis(new Vec3D(_geometry.Nodes[vertexId].Coor), center, direction, angleRad);
@@ -7619,6 +7917,55 @@ namespace CaeModel
                        GetSweepSurfaceNames(part, targetSurfaceIds) + ", so the part is not revolved from it.";
             }
             return null;
+        }
+        /// <summary>
+        /// Whether the surface lies in the plane of the source turned through the angle, on the side of the axis the
+        /// turned source lies on: the nodes of the source edges turned so lie in the plane of the surface, and the node
+        /// of the surface farthest from the axis points the way the farthest turned source node does.
+        /// </summary>
+        private bool IsSurfaceTurnedSource(GeometryPart part, HashSet<int> sourceSurfaceIds, int surfaceId,
+                                           Vec3D axisCenter, Vec3D axisDirection, double angleRad, double tolerance)
+        {
+            VisualizationData vis = part.Visualization;
+            HashSet<int> sourceNodeIds = new HashSet<int>(vis.GetEdgeIdsForSurfaceIds(sourceSurfaceIds.ToArray())
+                                                             .SelectMany(vis.GetOrderedNodeIdsForEdgeId));
+            HashSet<int> surfaceNodeIds = new HashSet<int>(vis.FaceEdgeIds[surfaceId]
+                                                              .SelectMany(vis.GetOrderedNodeIdsForEdgeId));
+            double sourceRadius;
+            double surfaceRadius;
+            Vec3D sourceRadial = GetFarthestRadial(sourceNodeIds, axisCenter, axisDirection, out sourceRadius);
+            Vec3D surfaceRadial = GetFarthestRadial(surfaceNodeIds, axisCenter, axisDirection, out surfaceRadius);
+            if (sourceRadial == null || surfaceRadial == null) return false;
+            //
+            Vec3D turnedRadial = RotateAboutAxis(sourceRadial, new Vec3D(), axisDirection, angleRad);
+            if (Vec3D.DotProduct(turnedRadial, surfaceRadial) < 1 - 1E-6) return false;
+            //
+            Vec3D a = null;
+            Vec3D normal = null;
+            foreach (var cellId in vis.CellIdsByFace[surfaceId])
+            {
+                int[] cell = vis.Cells[cellId];
+                if (cell.Length < 3) continue;
+                a = new Vec3D(_geometry.Nodes[cell[0]].Coor);
+                normal = Vec3D.CrossProduct(new Vec3D(_geometry.Nodes[cell[1]].Coor) - a,
+                                            new Vec3D(_geometry.Nodes[cell[2]].Coor) - a);
+                if (normal.Len > 0) break;
+            }
+            if (normal == null || normal.Len == 0) return false;
+            normal.Normalize();
+            foreach (var nodeId in sourceNodeIds)
+            {
+                Vec3D turned = RotateAboutAxis(new Vec3D(_geometry.Nodes[nodeId].Coor), axisCenter, axisDirection,
+                                               angleRad);
+                if (Math.Abs(Vec3D.DotProduct(turned - a, normal)) > tolerance) return false;
+            }
+            return true;
+        }
+        private static double GetDistanceFromAxis(double[] coor, Vec3D axisCenter, Vec3D axisDirection)
+        {
+            double radius;
+            GetAxialCoordinates(coor, axisCenter, axisDirection, out radius, out _);
+            return radius;
         }
         private double GetDistanceToEdge(VisualizationData vis, int edgeId, Vec3D point)
         {
@@ -7720,7 +8067,7 @@ namespace CaeModel
                                 out radius, out height);
             return radius <= tolerance;
         }
-        private bool TryGetRevolveMeshArcData(VisualizationData vis, HashSet<int> edgeIds,
+        private bool TryGetRevolveMeshArcData(GeometryPart part, HashSet<int> edgeIds,
                                                HashSet<int> surfaceVertices, out double r, out double arcAngleDeg,
                                                out double[] axisCenter, out double[] axisDirection)
         {
@@ -7729,6 +8076,7 @@ namespace CaeModel
             axisCenter = null;
             axisDirection = null;
             //
+            VisualizationData vis = part.Visualization;
             bool arcEdges = false;
             if (vis.EdgeTypes != null)
             {
@@ -7742,9 +8090,55 @@ namespace CaeModel
             //
             vis.GetArcEdgeDataForEdgeIds(edgeIds, surfaceVertices, _geometry.Nodes,
                                          out r, out arcAngleDeg, out axisCenter, out axisDirection);
+            if (edgeIds.Count == 1) SnapArcToCadCircle(part, edgeIds.First(), r, ref axisCenter, ref axisDirection);
             return r > 0 && arcAngleDeg > 0;
         }
-        private bool TryGetRevolveMeshArcDataAlongChains(VisualizationData vis,
+        /// <summary>
+        /// The arc of an edge measured on its polyline, as VisualizationData measures it, with the axis of a circular
+        /// edge taken from its CAD curve.
+        /// </summary>
+        private void GetRevolveEdgeArcData(GeometryPart part, int edgeId, int startVertexId, out double r,
+                                           out double arcAngleDeg, out double[] axisCenter, out double[] axisDirection)
+        {
+            part.Visualization.GetArcEdgeDataForEdgeId(edgeId, new HashSet<int>() { startVertexId }, _geometry.Nodes,
+                                                       out r, out arcAngleDeg, out axisCenter, out axisDirection);
+            SnapArcToCadCircle(part, edgeId, r, ref axisCenter, ref axisDirection);
+        }
+        /// <summary>
+        /// Moves the axis measured on the polyline of a circular edge onto the axis of its CAD circle. The circle through
+        /// the ends and the middle of the polyline leaves the axis as far as a vertex lies off the curve it ends, which
+        /// in a model built to a coarse tolerance is more than the vertices on the axis are allowed to miss it by.
+        /// </summary>
+        private static void SnapArcToCadCircle(GeometryPart part, int edgeId, double r, ref double[] axisCenter,
+                                               ref double[] axisDirection)
+        {
+            if (axisCenter == null || axisDirection == null || !(r > 0) || double.IsInfinity(r)) return;
+            VisualizationData vis = part.Visualization;
+            if (part.GeometryMetadata == null || vis.EdgeTypes == null || edgeId < 0 || edgeId >= vis.EdgeTypes.Length ||
+                vis.EdgeTypes[edgeId] != GeomCurveType.Circle) return;
+            //
+            double[] values;
+            GeometryMetadataEntity edge = part.GeometryMetadata.GetEntity("edge", edgeId + 1);
+            if (edge == null || !edge.TryGetNumbers("axis", out values) || values.Length != 6) return;
+            Vec3D direction = new Vec3D(values[3], values[4], values[5]);
+            Vec3D measuredDirection = new Vec3D(axisDirection);
+            if (direction.Len == 0 || measuredDirection.Len == 0) return;
+            direction.Normalize();
+            measuredDirection.Normalize();
+            // The CAD circle has to be the one measured, to within the deviation of a polyline
+            double cos = Vec3D.DotProduct(direction, measuredDirection);
+            if (Math.Abs(cos) < 1 - 1E-4) return;
+            double[] offset = part.Offset != null ? part.Offset : new double[3];
+            Vec3D center = new Vec3D(values[0] + offset[0], values[1] + offset[1], values[2] + offset[2]);
+            Vec3D shift = center - new Vec3D(axisCenter);
+            if (shift.Len > 1E-3 * r) return;
+            // The axis point is the center of the circle, in its plane
+            center = center - Vec3D.DotProduct(shift, direction) * direction;
+            if (cos < 0) direction = -1 * direction;
+            axisCenter = center.Coor;
+            axisDirection = direction.Coor;
+        }
+        private bool TryGetRevolveMeshArcDataAlongChains(GeometryPart part,
                                                          HashSet<int> nonAxisSourceVertexIds,
                                                          Dictionary<int, HashSet<int>> vertexIdConnectedEdgeIds,
                                                          HashSet<int> surfaceEdgeIds, HashSet<int> surfaceVertices,
@@ -7773,7 +8167,7 @@ namespace CaeModel
                 foreach (int startEdgeId in vertexIdConnectedEdgeIds[vertexId])
                 {
                     if (chainEdgeIds.Contains(startEdgeId)) continue;
-                    if (!TryGetRevolvedEdgeChain(vis, startEdgeId, vertexId, surfaceEdgeIds, surfaceVertices,
+                    if (!TryGetRevolvedEdgeChain(part, startEdgeId, vertexId, surfaceEdgeIds, surfaceVertices,
                                                  vertexIdEdgeIds, tolerance, out HashSet<int> oneChainEdgeIds,
                                                  out double chainAngleDeg, out double chainR,
                                                  out double[] chainCenter, out double[] chainDirection))
@@ -7803,7 +8197,7 @@ namespace CaeModel
             axisDirection = bbDirection.GetCenter();
             return true;
         }
-        private bool TryGetRevolvedEdgeChain(VisualizationData vis, int startEdgeId, int startVertexId,
+        private bool TryGetRevolvedEdgeChain(GeometryPart part, int startEdgeId, int startVertexId,
                                              HashSet<int> surfaceEdgeIds, HashSet<int> surfaceVertices,
                                              Dictionary<int, HashSet<int>> vertexIdEdgeIds, double tolerance,
                                              out HashSet<int> chainEdgeIds, out double totalArcAngleDeg,
@@ -7815,13 +8209,13 @@ namespace CaeModel
             axisCenter = null;
             axisDirection = null;
             //
+            VisualizationData vis = part.Visualization;
             int currentEdgeId = startEdgeId;
             int fromVertexId = startVertexId;
             while (true)
             {
-                vis.GetArcEdgeDataForEdgeId(currentEdgeId, new HashSet<int>() { fromVertexId }, _geometry.Nodes,
-                                            out double edgeR, out double edgeAngleDeg,
-                                            out double[] edgeCenter, out double[] edgeDirection);
+                GetRevolveEdgeArcData(part, currentEdgeId, fromVertexId, out double edgeR, out double edgeAngleDeg,
+                                      out double[] edgeCenter, out double[] edgeDirection);
                 if (edgeCenter == null || edgeR <= 0 || double.IsInfinity(edgeR) || edgeAngleDeg <= 0)
                 {
                     // The direction edge is a line or could not be evaluated as an arc.
@@ -7853,9 +8247,8 @@ namespace CaeModel
                     {
                         if (candidateEdgeId == currentEdgeId || surfaceEdgeIds.Contains(candidateEdgeId) ||
                             chainEdgeIds.Contains(candidateEdgeId)) continue;
-                        vis.GetArcEdgeDataForEdgeId(candidateEdgeId, new HashSet<int>() { farVertexId },
-                                                    _geometry.Nodes, out double candR, out double candAngleDeg,
-                                                    out double[] candCenter, out double[] candDirection);
+                        GetRevolveEdgeArcData(part, candidateEdgeId, farVertexId, out double candR,
+                                              out double candAngleDeg, out double[] candCenter, out double[] candDirection);
                         if (candCenter == null || candR <= 0 || double.IsInfinity(candR) || candAngleDeg <= 0)
                             continue;
                         if (RevolveArcsMatch(candR, candCenter, candDirection, r, axisCenter, axisDirection, tolerance))

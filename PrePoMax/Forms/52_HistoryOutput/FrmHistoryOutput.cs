@@ -18,7 +18,8 @@ using System.Windows.Forms;
 
 namespace PrePoMax.Forms
 {
-    class FrmHistoryOutput : UserControls.FrmPropertyListView, IFormBase, IFormItemSetDataParent, IFormHighlight
+    class FrmHistoryOutput : UserControls.FrmPropertyListView, IFormBase, IFormItemSetDataParent, IFormHighlight,
+                             IFormSymbolItemPick
     {
         // Variables                                                                                                                
         private string[] _historyOutputNames;
@@ -360,7 +361,7 @@ namespace PrePoMax.Forms
         }
         private void ShowHideSelectionForm()
         {
-            if (HistoryOutput != null && HistoryOutput.RegionType == RegionTypeEnum.Selection)
+            if (HistoryOutput != null && _viewHistoryOutput.IsRegionPickedInView())
                 ItemSetDataEditor.SelectionForm.ShowIfHidden(this.Owner);
             else
                 ItemSetDataEditor.SelectionForm.Hide();
@@ -369,7 +370,7 @@ namespace PrePoMax.Forms
         }
         private void SetSelectItem()
         {
-            if (HistoryOutput != null && HistoryOutput.RegionType == RegionTypeEnum.Selection)
+            if (HistoryOutput != null && _viewHistoryOutput.IsRegionPickedInView())
             {
                 if (HistoryOutput is null) { }
                 else if (HistoryOutput is NodalHistoryOutput) _controller.SetSelectItemToNode();
@@ -382,6 +383,8 @@ namespace PrePoMax.Forms
         //
         public void SelectionChanged(int[] ids)
         {
+            if (HistoryOutput != null && _viewHistoryOutput.SetRegionToPickedSelection(ids)) ShowHideSelectionForm();
+            //
             if (HistoryOutput != null && HistoryOutput.RegionType == RegionTypeEnum.Selection)
             {
                 if (HistoryOutput is NodalHistoryOutput || HistoryOutput is ElementHistoryOutput ||
@@ -402,6 +405,22 @@ namespace PrePoMax.Forms
         public void Highlight()
         {
             if (!_closing) HighlightHistoryOutput();
+        }
+
+        // IFormSymbolItemPick
+        public bool PickSymbolItem(NamedClass item, Keys modifierKeys)
+        {
+            HistoryOutput historyOutput = HistoryOutput;
+            if (historyOutput == null) return false;
+            //
+            if (item is CaeMesh.FeReferencePoint && _viewHistoryOutput.SetRegionToPickedReferencePoint(item.Name))
+                ShowHideSelectionForm();
+            else return false;
+            //
+            propertyGrid.Refresh();
+            _propertyItemChanged = true;
+            Highlight();
+            return true;
         }
 
         // IFormItemSetDataParent

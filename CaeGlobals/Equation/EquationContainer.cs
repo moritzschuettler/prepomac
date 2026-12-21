@@ -90,6 +90,15 @@ namespace CaeGlobals
                 return Convert.ToDouble(stringDoubleConverter.ConvertFrom(equation));
             }
         }
+        // The text is kept as it is: the units of the model are not known yet while a file is read
+        public EquationContainer CopyWithConverterType(Type stringDoubleConverterType)
+        {
+            EquationContainer copy = (EquationContainer)MemberwiseClone();
+            copy._stringDoubleConverterType = stringDoubleConverterType;
+            copy._checkValue = null;
+            copy._equationChanged = null;
+            return copy;
+        }
         public void SetConverterType(Type stringDoubleConverterType)
         {
             if (IsEquation())

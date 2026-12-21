@@ -252,6 +252,132 @@ def test_user_keyword_paths_in_merged_tree():
         pmx.model.materials.remove([active_name, deactivated_name])
 
 
+def written_materials(file_name):
+    # The lines of the solver input file by the material they are written in
+    pmx.export_to_calculix(file_name)
+    with open(file_name) as input_file:
+        lines = input_file.read().splitlines()
+    materials, current = {}, None
+    for line in lines:
+        if line.lower().startswith("*material"):
+            current = line.split("=", 1)[1].strip()
+            materials[current] = []
+        elif line.startswith("** Sections"):
+            current = None
+        elif current is not None:
+            materials[current].append(line)
+    return materials
+
+
+# The keywords are addressed by index paths, so removing a material moves the user keywords and the keyword
+# edits of the materials after it with them, as set_all does, and takes those of the removed material along
+def test_keywords_follow_materials_after_a_removed_one():
+    keywords = pmx.model.keywords
+    materials = pmx.model.materials
+    removed_name, second_name, third_name = PREFIX + "RemovedFirst", PREFIX + "KeptSecond", PREFIX + "KeptThird"
+    check(keywords.count == 0 and keywords.override_count == 0, "the keyword editor must be empty before the test")
+    materials.add(removed_name, [pmx.create.elastic(100, 0.3)])
+    materials.add(second_name, [pmx.create.elastic(200, 0.3), pmx.create.density(2e-9)])
+    materials.add(third_name, [pmx.create.elastic(300, 0.3)])
+    try:
+        keywords.set_user_keyword(material_keyword_path(removed_name) + [1], "*CONDUCTIVITY\n10")
+        keywords.set_user_keyword(material_keyword_path(second_name) + [2], "*CONDUCTIVITY\n20")
+        keywords.set_override(material_keyword_path(third_name) + [0], data="*Elastic\n333, 0.3")
+        materials.remove([removed_name])
+        entries = keywords.get_user_keywords()
+        check(len(entries) == 1 and entries[0].data == "*CONDUCTIVITY\n20",
+              "the user keyword of the removed material must go with it and the one of the second material stay: " +
+              str([(list(entry.indices), entry.data) for entry in entries]))
+        check(list(entries[0].indices) == material_keyword_path(second_name) + [2],
+              "the user keyword of the second material did not move with it: " + str(list(entries[0].indices)))
+        overrides = keywords.get_overrides()
+        check(len(overrides) == 1 and overrides[0].data == "*Elastic\n333, 0.3" and not overrides[0].suppressed,
+              "the keyword edit of the third material was not kept: " + str(len(overrides)))
+        check(list(overrides[0].indices) == material_keyword_path(third_name) + [0],
+              "the keyword edit of the third material did not move with it: " + str(list(overrides[0].indices)))
+        written = written_materials(os.path.join(pmx.work_directory, PREFIX + "Removed_Material.inp"))
+        check("*CONDUCTIVITY" in written[second_name] and "*CONDUCTIVITY" not in written[third_name],
+              "the user keyword must be written in the second material: " + str(written))
+        check("333, 0.3" in written[third_name], "the keyword edit of the third material was not written: " +
+              str(written))
+        # Removing the last material moves nothing
+        materials.remove([third_name])
+        entries = keywords.get_user_keywords()
+        check(len(entries) == 1 and list(entries[0].indices) == material_keyword_path(second_name) + [2],
+              "removing the material after it moved the user keyword of the second material")
+        check(keywords.override_count == 0, "the keyword edit of a removed material was kept")
+    finally:
+        clear_user_keywords()
+        if keywords.override_count > 0:
+            keywords.clear_overrides()
+        materials.remove([name for name in [removed_name, second_name, third_name] if materials.contains(name)])
+
+
+def exchanged(names, first_name, second_name):
+    exchange = {first_name: second_name, second_name: first_name}
+    return [exchange.get(name, name) for name in names]
+
+
+# The keywords of an active item that lost its region cannot be generated. They are then refused naming the
+# item, and so is a change of the material list, which would leave the keywords in the materials that take
+# the index paths of theirs
+def test_keywords_of_an_invalid_item():
+    keywords = pmx.model.keywords
+    materials = pmx.model.materials
+    surfaces = pmx.model.surfaces
+    first_name, second_name = PREFIX + "InvalidFirst", PREFIX + "InvalidSecond"
+    surface_name, step_name, load_name = PREFIX + "Lost_Surface", PREFIX + "Invalid_Step", PREFIX + "Invalid_Load"
+    face = pmx.create.selection_by_ids('femodel', 'surfaces', 'surfaces', {1: [2]})
+    check(keywords.count == 0 and keywords.override_count == 0, "the keyword editor must be empty before the test")
+    materials.add(first_name, [pmx.create.elastic(100, 0.3)])
+    materials.add(second_name, [pmx.create.elastic(200, 0.3)])
+    surfaces.add(surface_name, face)
+    step = pmx.model.steps.add_static(step_name)
+    step.loads.add_pressure(load_name, pmx.create.region('SurfaceName', surface_name), 1.0)
+    try:
+        names = list(materials.get_names())
+        surfaces.remove([surface_name])
+        invalid_item = "Load: " + step_name + ", " + load_name
+        check_raises(lambda: keywords.get_model_keywords(),
+                     "the keywords of a load without its surface were generated")
+        check_refused(lambda: keywords.get_model_keywords(), invalid_item,
+                      "the refused keywords must name the invalid item")
+        # Without user keywords and keyword edits there is nothing to move
+        materials.set_all(exchanged(names, first_name, second_name))
+        check(list(materials.get_names()) == exchanged(names, first_name, second_name),
+              "the materials of a model without keyword edits were not set")
+        materials.set_all(names)
+        #
+        surfaces.add(surface_name, face)
+        user_path = material_keyword_path(second_name) + [1]
+        keywords.set_user_keyword(user_path, "*CONDUCTIVITY\n20")
+        surfaces.remove([surface_name])
+        for call in [lambda: keywords.set_user_keyword([0], USER_KEYWORD),
+                     lambda: keywords.replace_user_keywords([([0], USER_KEYWORD)]),
+                     lambda: keywords.set_override([0], disabled=True),
+                     lambda: materials.set_all(exchanged(names, first_name, second_name)),
+                     lambda: materials.remove([first_name])]:
+            check_raises(call, "a call that needs the generated keywords was accepted without them")
+            check_refused(call, invalid_item, "the refusal must name the invalid item")
+        check(list(materials.get_names()) == names, "a refused change of the materials was recorded")
+        entries = keywords.get_user_keywords()
+        check(len(entries) == 1 and list(entries[0].indices) == user_path and keywords.override_count == 0,
+              "a refused call changed the editor state")
+        # A deactivated item is written as a placeholder, so the keywords follow their materials again
+        step.loads.deactivate([load_name])
+        materials.set_all(exchanged(names, first_name, second_name))
+        entries = keywords.get_user_keywords()
+        check(len(entries) == 1 and list(entries[0].indices) == material_keyword_path(second_name) + [1] and
+              list(entries[0].indices) != user_path, "the user keyword did not move with its material: " +
+              str([list(entry.indices) for entry in entries]))
+    finally:
+        clear_user_keywords()
+        pmx.model.steps.remove([step_name])
+        if surfaces.contains(surface_name):
+            surfaces.remove([surface_name])
+        materials.remove([first_name, second_name])
+
+
 def test_overrides(generated):
     keywords = pmx.model.keywords
     path = list(generated[0].indices)
@@ -565,6 +691,8 @@ def main():
     test_user_keywords_in_deactivated_keyword()
     test_user_keyword_paths_in_merged_tree()
     test_kept_inactive_user_keywords()
+    test_keywords_follow_materials_after_a_removed_one()
+    test_keywords_of_an_invalid_item()
     test_overrides(generated)
     test_heading_override()
     test_tree()

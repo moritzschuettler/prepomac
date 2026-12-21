@@ -32,6 +32,7 @@ namespace PrePoMax.Forms
     {
         // Variables
         [PmxKey(8)] private ElementQualityMetricEnum _elementQualityMetric;
+        [PmxKey(16)] private ElementShapeEnum _elementShapes;
         [PmxKey(1)] private double _min;
         [PmxKey(2)] private double _max;
         [PmxKey(3)] private double _average;
@@ -105,6 +106,13 @@ namespace PrePoMax.Forms
             get { return _elementQualityMetric; }
             set { _elementQualityMetric = value; }
         }
+        //
+        [CategoryAttribute("Elements")]
+        [OrderedDisplayName(0, 10, "Element types")]
+        [DescriptionAttribute("The element shapes the results, the colors, the highlight and the created set include. " +
+                              "Linear and parabolic elements of a shape are one type.")]
+        [Editor(typeof(UserControls.FlagsEnumEditorUIEditor), typeof(System.Drawing.Design.UITypeEditor))]
+        public ElementShapeEnum ElementShapes { get { return _elementShapes; } set { _elementShapes = value; } }
         //
         [CategoryAttribute("Results")]
         [OrderedDisplayName(0, 10, "Minimum")]
@@ -260,6 +268,18 @@ namespace PrePoMax.Forms
 
 
         // Methods
+        // The editor lists only the shapes of the measured parts
+        public void SetAvailableElementShapes(ElementShapeEnum availableShapes)
+        {
+            CustomPropertyDescriptor property = _dctd.GetProperty(nameof(ElementShapes));
+            property.ResetStandardValues();
+            HashSet<string> missingShapes = new HashSet<string>();
+            foreach (ElementShapeEnum shape in Enum.GetValues(typeof(ElementShapeEnum)))
+            {
+                if ((availableShapes & shape) == 0) missingShapes.Add(shape.ToString());
+            }
+            property.RemoveStandardValues(missingShapes);
+        }
         public void SetValues(double min, double max, double average, double standardDeviation, int numberOfElements)
         {
             _min = Tools.RoundToSignificantDigits(min, 4);

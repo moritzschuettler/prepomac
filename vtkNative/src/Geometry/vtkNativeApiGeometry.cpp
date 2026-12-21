@@ -6,6 +6,7 @@
 #include "vtkNativeView.h"
 #include "vtkNativeColorSpectrum.h"
 
+#include <vtkCellData.h>
 #include <vtkColorTransferFunction.h>
 
 #include <vtkFloatArray.h>
@@ -189,12 +190,14 @@ extern "C"
         });
     }
 
-    vtkn_status VTKN_CALL vtkn_view_add_coordinate_system_symbol(vtkn_view view, const double* origin3,
+    vtkn_status VTKN_CALL vtkn_view_add_coordinate_system_symbol(vtkn_view view, const char* name,
+                                                                 const double* origin3,
                                                                  const double* axis_directions9, const char* labels,
                                                                  double symbol_size, int32_t layer,
                                                                  int32_t material_axes)
     {
         return GuardVtk([&]() {
+            Require(name != nullptr, "The argument 'name' must not be null.");
             Require(origin3 != nullptr, "The argument 'origin3' must not be null.");
             Require(axis_directions9 != nullptr, "The argument 'axis_directions9' must not be null.");
             Require(labels != nullptr, "The argument 'labels' must not be null.");
@@ -207,8 +210,8 @@ extern "C"
                 labelList[i] = label;
                 label += std::strlen(label) + 1;
             }
-            View::FromHandleOfActors(view)->AddCoordinateSystemSymbol(origin3, axisDirections, labelList, symbol_size,
-                                                              ToLayer(layer), material_axes != 0);
+            View::FromHandleOfActors(view)->AddCoordinateSystemSymbol(name, origin3, axisDirections, labelList,
+                                                                      symbol_size, ToLayer(layer), material_axes != 0);
             return VTKN_OK;
         });
     }
@@ -309,6 +312,7 @@ extern "C"
 
     vtkn_status VTKN_CALL vtkn_view_set_section_view_data(vtkn_view view, const char* name, const vtkn_mesh* volume_grid,
                                                           const float* values, int32_t value_count,
+                                                          const float* cell_values, int32_t cell_value_count,
                                                           const double* section_color_rgba, int32_t hatch_index,
                                                           int32_t has_volume_cells)
     {
@@ -329,6 +333,15 @@ extern "C"
                     scalars->SetNumberOfValues(value_count);
                     for (int i = 0; i < value_count; i++) scalars->SetValue(i, values[i]);
                     grid->GetPointData()->SetScalars(scalars);
+                }
+                if (cell_values != nullptr)
+                {
+                    Require(cell_value_count == volume_grid->cell_count, "There must be one value per volume grid cell.");
+                    vtkNew<vtkFloatArray> cellColors;
+                    cellColors->SetName(SectionViewCellColorsName);
+                    cellColors->SetNumberOfValues(cell_value_count);
+                    for (int i = 0; i < cell_value_count; i++) cellColors->SetValue(i, cell_values[i]);
+                    grid->GetCellData()->AddArray(cellColors);
                 }
             }
             actor->SetSectionViewData(grid, section_color_rgba, hatch_index, has_volume_cells != 0);
@@ -445,6 +458,15 @@ extern "C"
         });
     }
 
+    vtkn_status VTKN_CALL vtkn_view_set_blended_animation_frame(vtkn_view view, int32_t frame_number,
+                                                                 int32_t next_frame_number, double weight)
+    {
+        return GuardVtk([&]() {
+            View::FromHandleOfGeometry(view)->SetAnimationFrame(frame_number, next_frame_number, weight);
+            return VTKN_OK;
+        });
+    }
+
     vtkn_status VTKN_CALL vtkn_view_get_bounds(vtkn_view view, double* bounds6, int32_t* has_bounds)
     {
         return GuardVtk([&]() {
@@ -485,6 +507,14 @@ extern "C"
     {
         return GuardVtk([&]() {
             View::FromHandleOfGeometry(view)->SetHighlightColors(primary_rgb, secondary_rgb);
+            return VTKN_OK;
+        });
+    }
+
+    vtkn_status VTKN_CALL vtkn_view_set_selection_glow(vtkn_view view, int32_t enabled)
+    {
+        return GuardVtk([&]() {
+            View::FromHandleOfGeometry(view)->SetSelectionGlow(enabled != 0);
             return VTKN_OK;
         });
     }

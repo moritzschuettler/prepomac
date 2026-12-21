@@ -28,6 +28,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <utility>
@@ -427,6 +428,8 @@ namespace vtkn
     {
         vtkNew<vtkPolyDataMapper> mapper;
         mapper->SetInputData(faces);
+        // The skin of a surface that is not a part covers the part as that surface did (see CreateFromMesh)
+        if (!part.Style.is_a_part) mapper->SetRelativeCoincidentTopologyPolygonOffsetParameters(-0.5, -1);
         Geometry = vtkSmartPointer<vtkActor>::New();
         Geometry->SetMapper(mapper);
         Geometry->PickableOff();
@@ -439,6 +442,15 @@ namespace vtkn
         }
         vtkDataArray* scalars = faces->GetPointData()->GetArray("scalars");
         PointScalars = vtkFloatArray::SafeDownCast(scalars);
+        // Faces of elements colored by the part's color table keep the colors of their elements
+        vtkFloatArray* cellColors = vtkFloatArray::SafeDownCast(faces->GetCellData()->GetArray(SectionViewCellColorsName));
+        if (cellColors != nullptr && !part.ColorTable.empty() &&
+            cellColors->GetNumberOfTuples() == faces->GetNumberOfCells())
+        {
+            faces->GetCellData()->SetScalars(cellColors);
+            CellScalars = cellColors;
+            ColorTable = part.ColorTable;
+        }
         HasExtremeNodes = part.HasExtremeNodes;
         Extremes = part.Extremes;
         vtkPolyData* edges[2] = { elementEdges, modelEdges };
@@ -536,10 +548,87 @@ namespace vtkn
             points->SetData(data);
             return points;
         }
+
+        // The values of two arrays of the same shape weighted toward the second; written into the reused array when
+        // it has that shape
+        vtkSmartPointer<vtkFloatArray> BlendArrays(vtkDataArray* first, vtkDataArray* second, double weight,
+                                                   vtkFloatArray* reused)
+        {
+            if (first == nullptr || second == nullptr) return nullptr;
+            int components = first->GetNumberOfComponents();
+            vtkIdType tuples = first->GetNumberOfTuples();
+            if (second->GetNumberOfComponents() != components || second->GetNumberOfTuples() != tuples) return nullptr;
+            vtkSmartPointer<vtkFloatArray> blended = reused;
+            if (blended == nullptr || blended->GetNumberOfComponents() != components ||
+                blended->GetNumberOfTuples() != tuples)
+            {
+                blended = vtkSmartPointer<vtkFloatArray>::New();
+                blended->SetNumberOfComponents(components);
+                blended->SetNumberOfTuples(tuples);
+            }
+            float* target = blended->GetPointer(0);
+            vtkIdType count = tuples * components;
+            vtkFloatArray* firstFloats = vtkFloatArray::SafeDownCast(first);
+            vtkFloatArray* secondFloats = vtkFloatArray::SafeDownCast(second);
+            if (firstFloats != nullptr && secondFloats != nullptr)
+            {
+                const float* firstValues = firstFloats->GetPointer(0);
+                const float* secondValues = secondFloats->GetPointer(0);
+                float firstWeight = static_cast<float>(1 - weight);
+                float secondWeight = static_cast<float>(weight);
+                for (vtkIdType i = 0; i < count; i++)
+                    target[i] = firstWeight * firstValues[i] + secondWeight * secondValues[i];
+            }
+            else
+            {
+                for (vtkIdType i = 0; i < count; i++)
+                {
+                    vtkIdType tuple = i / components;
+                    int component = static_cast<int>(i % components);
+                    target[i] = static_cast<float>((1 - weight) * first->GetComponent(tuple, component) +
+                                                   weight * second->GetComponent(tuple, component));
+                }
+            }
+            blended->Modified();
+            return blended;
+        }
+
+        vtkSmartPointer<vtkPoints> BlendPoints(vtkPoints* first, vtkPoints* second, double weight, vtkPoints* reused)
+        {
+            if (first == nullptr || second == nullptr) return nullptr;
+            vtkFloatArray* reusedData = reused != nullptr ? vtkFloatArray::SafeDownCast(reused->GetData()) : nullptr;
+            vtkSmartPointer<vtkFloatArray> data = BlendArrays(first->GetData(), second->GetData(), weight, reusedData);
+            if (data == nullptr) return nullptr;
+            if (reused != nullptr && data.GetPointer() == reusedData)
+            {
+                reused->Modified();
+                return reused;
+            }
+            vtkSmartPointer<vtkPoints> points = vtkSmartPointer<vtkPoints>::New();
+            points->SetData(data);
+            return points;
+        }
+
+        void NormalizeVectors(vtkFloatArray* vectors)
+        {
+            if (vectors == nullptr || vectors->GetNumberOfComponents() != 3) return;
+            float* values = vectors->GetPointer(0);
+            vtkIdType count = vectors->GetNumberOfTuples();
+            for (vtkIdType i = 0; i < count; i++)
+            {
+                float* vector = values + 3 * i;
+                float length = std::sqrt(vector[0] * vector[0] + vector[1] * vector[1] + vector[2] * vector[2]);
+                if (length <= 0) continue;
+                vector[0] /= length;
+                vector[1] /= length;
+                vector[2] /= length;
+            }
+        }
     }
 
     // Port of the frame part of InitializeAnimation: the frame's points, with the normals of the surface at them,
-    // its values and extreme nodes
+    // its values and extreme nodes. The normals are computed as those of the drawn surface (CreateFromMesh), since
+    // the ambient occlusion samples around them and the last frame must shade as the plot it replaces
     void PartActor::AddAnimationFrame(const float* coordinates, int pointCount, const float* values, int valueCount,
                                       const vtkn_extreme_nodes* extremes, const float* modelEdgeCoordinates,
                                       int modelEdgePointCount)
@@ -568,13 +657,8 @@ namespace vtkn
             vtkNew<vtkPolyData> framePolyData;
             framePolyData->ShallowCopy(polyData);
             framePolyData->SetPoints(frame.Points);
-            vtkNew<vtkPolyDataNormals> normalGenerator;
-            normalGenerator->SetInputData(framePolyData);
-            normalGenerator->SplittingOff();
-            normalGenerator->ComputePointNormalsOn();
-            normalGenerator->ComputeCellNormalsOff();
-            normalGenerator->Update();
-            frame.PointNormals = normalGenerator->GetOutput()->GetPointData()->GetNormals();
+            framePolyData->GetPointData()->SetNormals(nullptr);
+            frame.PointNormals = ComputePointNormals(framePolyData);
             if (frame.PointNormals != nullptr) frame.PointNormals->SetName(PointNormalsName);
         }
         AnimationFrames.push_back(frame);
@@ -586,7 +670,51 @@ namespace vtkn
     {
         if (frameNumber < 0 || frameNumber >= static_cast<int>(AnimationFrames.size()))
             throw Error(VTKN_ERROR_INVALID_ARGUMENT, "The animation frame cannot be set.");
-        const AnimationFrame& frame = AnimationFrames[frameNumber];
+        ApplyAnimationFrame(AnimationFrames[frameNumber]);
+    }
+
+    // The points, normals and values of the frame between two frames are blended linearly into buffers kept for the
+    // next blended frame; the extreme nodes are the nearer frame's with the blended extreme values
+    void PartActor::SetAnimationFrame(int frameNumber, int nextFrameNumber, double weight)
+    {
+        if (weight <= 0 || nextFrameNumber == frameNumber)
+        {
+            SetAnimationFrame(frameNumber);
+            return;
+        }
+        int frameCount = static_cast<int>(AnimationFrames.size());
+        if (frameNumber < 0 || frameNumber >= frameCount || nextFrameNumber < 0 || nextFrameNumber >= frameCount)
+            throw Error(VTKN_ERROR_INVALID_ARGUMENT, "The animation frame cannot be set.");
+        if (weight >= 1)
+        {
+            SetAnimationFrame(nextFrameNumber);
+            return;
+        }
+        const AnimationFrame& first = AnimationFrames[frameNumber];
+        const AnimationFrame& second = AnimationFrames[nextFrameNumber];
+        AnimationFrame& blended = BlendedAnimationFrame;
+        blended.Points = BlendPoints(first.Points, second.Points, weight, blended.Points);
+        blended.ModelEdgesPoints = BlendPoints(first.ModelEdgesPoints, second.ModelEdgesPoints, weight,
+                                               blended.ModelEdgesPoints);
+        vtkSmartPointer<vtkFloatArray> normals =
+            BlendArrays(first.PointNormals, second.PointNormals, weight, vtkFloatArray::SafeDownCast(blended.PointNormals));
+        NormalizeVectors(normals);
+        if (normals != nullptr) normals->SetName(PointNormalsName);
+        blended.PointNormals = normals;
+        blended.Values = BlendArrays(first.Values, second.Values, weight, blended.Values);
+        if (blended.Values != nullptr) blended.Values->SetName("scalars");
+        blended.HasExtremes = first.HasExtremes && second.HasExtremes;
+        if (blended.HasExtremes)
+        {
+            blended.Extremes = weight < 0.5 ? first.Extremes : second.Extremes;
+            blended.Extremes.min_value = (1 - weight) * first.Extremes.min_value + weight * second.Extremes.min_value;
+            blended.Extremes.max_value = (1 - weight) * first.Extremes.max_value + weight * second.Extremes.max_value;
+        }
+        ApplyAnimationFrame(blended);
+    }
+
+    void PartActor::ApplyAnimationFrame(const AnimationFrame& frame)
+    {
         // VTK 9 computes the bounds of a data set again only when its points changed after the last computation;
         // the points of a frame are older, so they are marked modified when they are shown
         if (frame.Points != nullptr) frame.Points->Modified();
@@ -733,6 +861,7 @@ namespace vtkn
         SectionViewHatch = vtkSmartPointer<vtkActor>::New();
         SectionViewHatch->SetMapper(mapper);
         SectionViewHatch->PickableOff();
+        SectionViewHatch->SetVisibility(Style.visible != 0);
         renderer->AddActor(SectionViewHatch);
         UpdateColor();
     }
@@ -790,7 +919,12 @@ namespace vtkn
     // small dot came out square; a pixel on its edge covers the share of its samples that the circle covers instead
     void PartActor::DrawPointsAsFlatRoundDots()
     {
-        vtkOpenGLShaderProperty* shaderProperty = vtkOpenGLShaderProperty::SafeDownCast(Geometry->GetShaderProperty());
+        vtkn::DrawPointsAsFlatRoundDots(Geometry);
+    }
+
+    void DrawPointsAsFlatRoundDots(vtkActor* actor)
+    {
+        vtkOpenGLShaderProperty* shaderProperty = vtkOpenGLShaderProperty::SafeDownCast(actor->GetShaderProperty());
         if (shaderProperty == nullptr) return;
         shaderProperty->AddFragmentShaderReplacement("//VTK::Depth::Impl", true,
                                                      "//VTK::Depth::Impl\n  gl_FragDepth = gl_FragCoord.z;\n", false);
@@ -1006,7 +1140,8 @@ namespace vtkn
             vtkNew<vtkLookupTable> cellLut;
             cellLut->SetNumberOfTableValues(count + 1);
             cellLut->Build();
-            cellLut->SetTableValue(0, 1, 1, 1, 1);
+            // A cell without a color id (-1), such as an element missing a section, is drawn red
+            cellLut->SetTableValue(0, 0.9, 0.1, 0.1, 1);
             for (int i = 0; i < count; i++)
                 cellLut->SetTableValue(i + 1, ColorTable[i][0], ColorTable[i][1], ColorTable[i][2], 1);
             Geometry->GetMapper()->SetLookupTable(cellLut);
@@ -1047,7 +1182,7 @@ namespace vtkn
         }
         //
         // vtkControl asks for 0.8 px model edges and 0.5 px element edges, which VTK 5.8 drew one pixel wide
-        if (ModelEdges != nullptr) SetEdgeLine(ModelEdges, 1.0, opacity * 0.7);
+        FormatModelEdges();
         if (SectionViewHatch != nullptr) SetEdgeLine(SectionViewHatch, 1.0, opacity * 0.7);
         if (ElementEdges != nullptr) SetEdgeLine(ElementEdges, 1.0, opacity * 0.4);
         if (Style.has_backface_color && !Style.backface_culling)
@@ -1180,8 +1315,10 @@ namespace vtkn
         if (ModelEdges != nullptr)
         {
             ModelEdges->SetVisibility(edgesVisible && (edgesVisibility == VTKN_EDGES_MODEL_EDGES ||
-                                                       edgesVisibility == VTKN_EDGES_WIREFRAME));
+                                                       edgesVisibility == VTKN_EDGES_WIREFRAME ||
+                                                       IsOutlineFillingSectionCrack()));
             ModelEdges->GetProperty()->BackfaceCullingOn();
+            FormatModelEdges();
         }
         if (ElementEdges != nullptr)
         {
@@ -1191,18 +1328,40 @@ namespace vtkn
         }
     }
 
+    // A section of contours has no single color to fill the crack with
+    bool PartActor::IsOutlineFillingSectionCrack() const
+    {
+        return OutlineFillsSectionCrack && AppliedEdgesVisibility == VTKN_EDGES_NONE && !Style.color_contours;
+    }
+
+    // vtkControl asks for 0.8 px model edges, which VTK 5.8 drew one pixel wide. An outline that fills the crack
+    // carries the normal of the section, so with the material of the section it is lit as the section beside it
+    void PartActor::FormatModelEdges()
+    {
+        if (ModelEdges == nullptr) return;
+        if (!IsOutlineFillingSectionCrack()) SetEdgeLine(ModelEdges, 1.0, Style.color[3] * 0.7);
+        else
+        {
+            vtkProperty* property = ModelEdges->GetProperty();
+            property->DeepCopy(Geometry->GetProperty());
+            property->SetVertexVisibility(false);
+            property->SetRenderPointsAsSpheres(false);
+            property->SetLineWidth(1.0f);
+        }
+    }
+
     // The surface triangles are built on every node of an element, the midside nodes included, so the vertices of
     // the surface are its nodes. VTK draws them over the faces with the point offset of the coincident topology
     void PartActor::ApplyNodesVisibility(vtkn_layer layer)
     {
-        bool drawNodes = NodesVisible && layer == VTKN_LAYER_BASE && Style.is_a_part != 0 &&
+        bool drawNodes = NodesVisible && layer == VTKN_LAYER_BASE && (Style.is_a_part != 0 || DrawsNodesOfPart) &&
                          Style.can_have_element_edges != 0;
         vtkProperty* property = Geometry->GetProperty();
         if (static_cast<bool>(property->GetVertexVisibility()) != drawNodes)
         {
             property->SetVertexVisibility(drawNodes);
             property->SetRenderPointsAsSpheres(drawNodes);
-            property->SetVertexColor(0.15, 0.15, 0.15);
+            property->SetVertexColor(0.25, 0.25, 0.25);
             property->SetPointSize(drawNodes ? NodeDotSize : static_cast<float>(Style.node_size));
             FlattenNodeDots(drawNodes);
         }
@@ -1285,8 +1444,9 @@ namespace vtkn
         return toward;
     }
 
-    // Port of ApplySelectionFormattingToActor: nodes and edges in the full highlight color, surfaces darker and
-    // lit, every point larger and a line of the default width wider
+    // Nodes, edges and symbols in the full highlight color, selected surfaces as a lit see-through tint of it that
+    // leaves the shape beneath readable, elements and parts solid and lit as the mouse highlight, every point larger
+    // and a line of the default width as thick as the outline of a selection
     void PartActor::ApplySelectionFormatting(const HighlightColors& colors)
     {
         if (Style.keep_own_color) return;
@@ -1304,19 +1464,22 @@ namespace vtkn
                 if (cellType != VTK_VERTEX) onlyNodes = false;
             }
         }
-        double k = onlyNodes || onlyEdges ? 1 : 0.7;
-        double lighting = onlyNodes || onlyEdges ? 1 : 0.6;
+        bool tint = !onlyNodes && !onlyEdges && Style.selection_tint != 0;
+        double ambient = onlyNodes || onlyEdges ? 1 : tint ? 0.6 : 0.5;
+        double diffuse = onlyNodes || onlyEdges ? 1 : tint ? 0.6 : 1;
         vtkProperty* property = Geometry->GetProperty();
         if (UnformattedPointSize < 0)
         {
             UnformattedPointSize = property->GetPointSize();
             UnformattedLineWidth = property->GetLineWidth();
         }
-        property->SetPointSize(UnformattedPointSize + 2);
+        float pointSize = UnformattedPointSize + 2;
+        if (onlyNodes && !Style.draw_on_geometry) pointSize = std::max(1.0f, pointSize - SelectionNodeHaloSize);
+        property->SetPointSize(pointSize);
         const double* color = Style.use_secondary_highlight_color ? colors.Secondary : colors.Primary;
-        property->SetColor(color[0] * k, color[1] * k, color[2] * k);
-        property->SetAmbient(lighting);
-        property->SetDiffuse(lighting);
+        property->SetColor(color[0], color[1], color[2]);
+        property->SetAmbient(ambient);
+        property->SetDiffuse(diffuse);
         // Lines and dots in the full highlight color: VTK 9 adds the ambient and the diffuse part of an unlit actor,
         // and of a lit line with both at one, which doubled the highlight color to white (the secondary violet; the
         // primary red only saturated), where VTK 5.8 drew it as it is
@@ -1326,8 +1489,18 @@ namespace vtkn
             property->SetAmbient(0);
             property->SetDiffuse(1);
         }
-        if (UnformattedLineWidth == 1) property->SetLineWidth(2.2f);
-        property->SetOpacity(1);
+        if (UnformattedLineWidth == 1) property->SetLineWidth(SelectionLineWidth);
+        property->SetOpacity(tint ? SelectionTintOpacity : 1);
+        // A see-through tint does not hide the surface of a boundary condition or a load it covers, which lies a step
+        // in front of the parts as it does; it is pulled a step further, in front of it
+        if (tint) Geometry->GetMapper()->SetRelativeCoincidentTopologyPolygonOffsetParameters(-1, -2);
+        // The lines and dots of the secondary color, as the small features of a highlighted part, lie on those of the
+        // primary color and are pulled a step in front of them, so that up close the two do not take turns
+        if (Style.use_secondary_highlight_color)
+        {
+            Geometry->GetMapper()->SetRelativeCoincidentTopologyLineOffsetParameters(0, -2);
+            Geometry->GetMapper()->SetRelativeCoincidentTopologyPointOffsetParameter(-2);
+        }
         Geometry->PickableOff();
     }
 }

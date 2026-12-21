@@ -271,7 +271,7 @@ namespace PrePoMax.Forms
                                                  string[] amplitudeNames)
         {
             Step step = _controller.GetStep(_stepName);
-            System.Drawing.Color color = _controller.Settings.Pre.DefinedFieldSymbolColor;
+            System.Drawing.Color color = _controller.Settings.Color.DefinedFieldSymbolColor;
             // Populate list view
             ListViewItem item;
             // Defined temperature

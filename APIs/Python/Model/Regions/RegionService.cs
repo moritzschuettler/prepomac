@@ -10,6 +10,7 @@
 using CaeGlobals;
 using CaeMesh;
 using CaeModel;
+using System;
 using System.Collections.Generic;
 
 namespace APIs.Python.Model
@@ -60,9 +61,26 @@ namespace APIs.Python.Model
         {
             return null;
         }
+        // A selection becomes a node set, an element set or a surface under a name of the application, so those
+        // three refuse a name that starts as one
+        protected virtual bool IsMadeFromSelection()
+        {
+            return true;
+        }
         protected void ValidateNewName(string name, string allowedExistingName)
         {
-            PythonNameComparer.ValidateFormat(name, "name", allowedExistingName, GetAdditionalNameCharacters());
+            ValidateNewName(name, allowedExistingName, "name");
+        }
+        protected void ValidateNewName(string name, string allowedExistingName, string argumentName)
+        {
+            PythonNameComparer.ValidateFormat(name, argumentName, allowedExistingName, GetAdditionalNameCharacters());
+            // A region an import or an older file named so keeps its name, but is given no other one of the kind
+            if (IsMadeFromSelection() && !string.Equals(name, allowedExistingName, StringComparison.Ordinal))
+            {
+                string error = FeMesh.GetReservedNameError(name);
+                if (error != null)
+                    throw new PythonAPIException("The argument '" + argumentName + "' is not valid: " + error);
+            }
             if (allowedExistingName != null && PythonNameComparer.AreSame(name, allowedExistingName)) return;
             // A region shares the name space with the other mesh entities
             foreach (string existingName in _modelResolver.GetAllMeshEntityNames())

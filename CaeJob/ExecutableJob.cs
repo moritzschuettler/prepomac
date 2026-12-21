@@ -410,18 +410,21 @@ namespace CaeJob
         {
             try
             {
-                AppendOutput?.Invoke(OutputData);
-                //
+                // The text is taken and cleared under one lock: read before it, the same text was handed on twice
+                // when the reader of the process and the end of the run met here
+                string data;
                 if (_myLock == null) _myLock = new object();
                 lock (_myLock)
                 {
+                    data = _sbOutput.ToString();
                     //if (Tools.WaitForFileToUnlock(_outputFileName, 5000))
                     if (_outputFileName != null)
                     {
-                        File.AppendAllText(_outputFileName, OutputData);
+                        File.AppendAllText(_outputFileName, data);
                         _sbOutput.Clear();
                     }
                 }
+                AppendOutput?.Invoke(data);
             }
             catch { }
         }

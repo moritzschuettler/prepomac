@@ -59,7 +59,7 @@ namespace CaeModel
                     case "_poissonsRatio":
                         // Compatibility for version v1.4.0
                         if (entry.Value is double valueV)
-                            PoissonsRatio = new EquationContainer(typeof(StringDoubleConverter), valueV);
+                            SetPoissonsRatio(new EquationContainer(typeof(StringDoubleConverter), valueV), false);
                         else
                             SetPoissonsRatio((EquationContainer)entry.Value, false);
                         break;
@@ -91,7 +91,7 @@ namespace CaeModel
         }
         private void SetPoissonsRatio(EquationContainer value, bool checkEquation = true)
         {
-            EquationContainer.SetAndCheck(ref _poissonsRatio, value, null, checkEquation);
+            EquationContainer.SetAndCheck(ref _poissonsRatio, value, CheckPoissonsRatio, checkEquation);
         }
         private void SetDensity(EquationContainer value, bool checkEquation = true)
         {

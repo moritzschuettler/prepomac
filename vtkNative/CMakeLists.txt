@@ -72,6 +72,8 @@ add_library(vtkNative SHARED
     src/Geometry/vtkNativeCoorSysSymbols.cpp
     src/Geometry/vtkNativeCoorSysSymbols.h
     src/Geometry/vtkNativeElementQuality.cpp
+    src/Geometry/vtkNativeOcclusionPass.cpp
+    src/Geometry/vtkNativeOcclusionPass.h
     src/Geometry/vtkNativePartActor.cpp
     src/Geometry/vtkNativePartActor.h
     src/Geometry/vtkNativeSectionView.cpp
@@ -82,6 +84,8 @@ add_library(vtkNative SHARED
     src/Geometry/vtkNativeViewGeometry.cpp
     src/Geometry/vtkNativeViewPicture.cpp
     src/Selection/vtkNativeApiSelection.cpp
+    src/Selection/vtkNativeSmallFeatureGlow.cpp
+    src/Selection/vtkNativeSmallFeatureGlow.h
     src/Selection/vtkNativeViewPick.cpp
     src/Selection/vtkNativeViewHighlight.cpp
     src/Selection/vtkNativeViewSelection.cpp

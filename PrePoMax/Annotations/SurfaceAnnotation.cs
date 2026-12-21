@@ -49,7 +49,7 @@ namespace PrePoMax
             double area;
             string areaUnit = Controller.GetAreaUnit();
             string fieldUnit = "";
-            string numberFormat = Controller.Settings.NumberFormat.GetNumberFormat();
+            string numberFormat = Controller.Settings.General.GetNumberFormat();
             //
             bool results = false;
             float min = float.MaxValue;

@@ -22,7 +22,11 @@ namespace CaeMesh.Sweep
     ///      boundary loop and applied to every interior source node. This reproduces translation,
     ///      rotation, scaling, taper and shear of the layer exactly, and because it is applied to
     ///      the source positions themselves it carries the grading of the source mesh along.
-    ///   2. Whatever the affine transform cannot match is left as a residual displacement on the
+    ///      With local fits every node takes instead the transform fitted to the boundary nodes
+    ///      around it (SweepLocalFits), which also reproduces a layer that is moved differently
+    ///      from place to place, as a bend through the thickness of a plate shrinks about its axis
+    ///      while the flat part beside it moves over.
+    ///   2. Whatever the affine transforms cannot match is left as a residual displacement on the
     ///      boundary. That residual is extended harmonically into the interior and added.
     ///
     /// If a layer really is an affine image of the source, the residual is zero and the layer is
@@ -37,7 +41,7 @@ namespace CaeMesh.Sweep
     {
         // Methods
         public static void MorphLayers(SweepMeshData data, SweepLaplacian laplacian, int maxIterations,
-                                       double tolerance)
+                                       double tolerance, bool localFits)
         {
             int n = data.NumNodes;
             double[] coords = data.Coords;
@@ -49,23 +53,24 @@ namespace CaeMesh.Sweep
             // Holds the boundary residual on entry and the harmonic extension on exit. It is
             // allocated once so that every layer warm starts from the previous one.
             double[] displacement = new double[3 * n];
+            double[] prediction = new double[3 * n];
+            SweepLocalFits fits = localFits ? SweepLocalFits.Create(data) : null;
             //
             for (int layer = 1; layer < data.NumLayers; layer++)
             {
                 FitAffine(data, layer, a, sourceCenter, layerCenter);
-                // Boundary residual that the affine transform could not match
+                if (fits != null) fits.Predict(data, layer, a, prediction);
+                else PredictAffine(data, a, sourceCenter, layerCenter, prediction);
+                // Boundary residual that the affine transforms could not match
                 for (int i = 0; i < n; i++)
                 {
                     if (!isBoundary[i]) continue;
                     //
                     int s = 3 * i;
                     int t = 3 * data.Index(layer, i);
-                    double dx = coords[s] - sourceCenter[0];
-                    double dy = coords[s + 1] - sourceCenter[1];
-                    double dz = coords[s + 2] - sourceCenter[2];
-                    displacement[s] = coords[t] - (a[0, 0] * dx + a[0, 1] * dy + a[0, 2] * dz + layerCenter[0]);
-                    displacement[s + 1] = coords[t + 1] - (a[1, 0] * dx + a[1, 1] * dy + a[1, 2] * dz + layerCenter[1]);
-                    displacement[s + 2] = coords[t + 2] - (a[2, 0] * dx + a[2, 1] * dy + a[2, 2] * dz + layerCenter[2]);
+                    displacement[s] = coords[t] - prediction[s];
+                    displacement[s + 1] = coords[t + 1] - prediction[s + 1];
+                    displacement[s + 2] = coords[t + 2] - prediction[s + 2];
                 }
                 //
                 laplacian.SolveHarmonic(displacement, isBoundary, maxIterations, tolerance);
@@ -75,12 +80,9 @@ namespace CaeMesh.Sweep
                     int i = interior[k];
                     int s = 3 * i;
                     int t = 3 * data.Index(layer, i);
-                    double dx = coords[s] - sourceCenter[0];
-                    double dy = coords[s + 1] - sourceCenter[1];
-                    double dz = coords[s + 2] - sourceCenter[2];
-                    coords[t] = a[0, 0] * dx + a[0, 1] * dy + a[0, 2] * dz + layerCenter[0] + displacement[s];
-                    coords[t + 1] = a[1, 0] * dx + a[1, 1] * dy + a[1, 2] * dz + layerCenter[1] + displacement[s + 1];
-                    coords[t + 2] = a[2, 0] * dx + a[2, 1] * dy + a[2, 2] * dz + layerCenter[2] + displacement[s + 2];
+                    coords[t] = prediction[s] + displacement[s];
+                    coords[t + 1] = prediction[s + 1] + displacement[s + 1];
+                    coords[t + 2] = prediction[s + 2] + displacement[s + 2];
                 }
             }
         }
@@ -177,7 +179,24 @@ namespace CaeMesh.Sweep
                 }
             }
         }
-        private static bool Invert3x3(double[,] m, double[,] inverse)
+        /// <summary>
+        /// The position of every source node on the layer under the transform fitted to the whole boundary.
+        /// </summary>
+        private static void PredictAffine(SweepMeshData data, double[,] a, double[] sourceCenter, double[] layerCenter,
+                                          double[] prediction)
+        {
+            double[] coords = data.Coords;
+            for (int i = 0; i < data.NumNodes; i++)
+            {
+                int s = 3 * i;
+                double dx = coords[s] - sourceCenter[0];
+                double dy = coords[s + 1] - sourceCenter[1];
+                double dz = coords[s + 2] - sourceCenter[2];
+                for (int r = 0; r < 3; r++)
+                    prediction[s + r] = a[r, 0] * dx + a[r, 1] * dy + a[r, 2] * dz + layerCenter[r];
+            }
+        }
+        internal static bool Invert3x3(double[,] m, double[,] inverse)
         {
             double c00 = m[1, 1] * m[2, 2] - m[1, 2] * m[2, 1];
             double c01 = m[1, 2] * m[2, 0] - m[1, 0] * m[2, 2];

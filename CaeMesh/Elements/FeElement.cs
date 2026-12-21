@@ -53,6 +53,23 @@ namespace CaeMesh
        
 
         // Methods                                                                                                                  
+        // An element of no shape, such as a beam, a spring or a gap, returns zero
+        public static ElementShapeEnum GetShape(FeElement element)
+        {
+            if (element is LinearTriangleElement || element is ParabolicTriangleElement)
+                return ElementShapeEnum.Triangle;
+            else if (element is LinearQuadrilateralElement || element is ParabolicQuadrilateralElement)
+                return ElementShapeEnum.Quadrilateral;
+            else if (element is LinearTetraElement || element is ParabolicTetraElement)
+                return ElementShapeEnum.Tetrahedron;
+            else if (element is LinearPyramidElement || element is ParabolicPyramidElement)
+                return ElementShapeEnum.Pyramid;
+            else if (element is LinearWedgeElement || element is ParabolicWedgeElement)
+                return ElementShapeEnum.Wedge;
+            else if (element is LinearHexaElement || element is ParabolicHexaElement)
+                return ElementShapeEnum.Hexahedron;
+            else return 0;
+        }
         public static bool IsParabolic(FeElement element)
         {
             return element is ParabolicBeamElement ||

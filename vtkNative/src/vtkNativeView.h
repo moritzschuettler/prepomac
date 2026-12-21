@@ -10,6 +10,7 @@
 #include "vtkNativeCoorSysSymbols.h"
 #include "vtkNativePartActor.h"
 #include "vtkNativeScalarBar.h"
+#include "vtkNativeSmallFeatureGlow.h"
 #include "vtkNativeWidget.h"
 #include "vtkNativeInteractorStyle.h"
 #include "vtkNativeWidgetSet.h"
@@ -132,6 +133,7 @@ namespace vtkn
         void Clear(vtkn_clear what);
         void RemoveOverlayActors(const std::set<std::string>& names);
         void SetHighlightColors(const double* primary, const double* secondary);
+        void SetSelectionGlow(bool enabled);
         void ApplyEdgesVisibilityAndBackfaceCulling();
         void UpdateScalarFormatting(const vtkn_color_spectrum& spectrum, bool keepScalarBarVisible,
                                     bool useAllFrames, double allFramesMin, double allFramesMax);
@@ -147,6 +149,7 @@ namespace vtkn
         void ShowTransformedActors(bool show);
         void SetExplodedViewOffsets(const std::map<std::string, std::array<double, 3>>& offsets);
         void SetAnimationFrame(int frameNumber);
+        void SetAnimationFrame(int frameNumber, int nextFrameNumber, double weight);
         void RenderToPng(const std::string& fileName, bool transparentBackground, int magnification);
         void CreateSectionView(const vtkn_section_view& sectionView);
         void RemoveSectionView();
@@ -155,9 +158,9 @@ namespace vtkn
         void AddLabels(const std::string& name, const double* positions, int count, const std::vector<std::string>& labels,
                        const double color[3], int fontSize, vtkn_layer layer);
         void SetCaptionPosition(const std::string& name, const double position[3]);
-        void AddCoordinateSystemSymbol(const double origin[3], const double axisDirections[3][3],
-                                       const std::array<std::string, 3>& labels, double symbolSize, vtkn_layer layer,
-                                       bool materialAxes);
+        void AddCoordinateSystemSymbol(const std::string& name, const double origin[3],
+                                       const double axisDirections[3][3], const std::array<std::string, 3>& labels,
+                                       double symbolSize, vtkn_layer layer, bool materialAxes);
         bool SetCaptionVisible(const std::string& name, vtkn_layer layer, bool visible);
         void SetActorPoints(const std::string& name, vtkn_layer layer, const double* coordinates, int count,
                             const double* normals);
@@ -193,6 +196,7 @@ namespace vtkn
                        const std::set<std::string>* selectableParts, double point[3], double direction[3],
                        std::string& partName, int& cellId);
         std::vector<std::string> PickArea(int x1, int y1, int x2, int y2, double planes36[36]);
+        bool PickSymbol(int x, int y, int selectionDistance, std::string& symbolName);
         // What the select mode lets a pick on a section view resolve to (ResolveSectionViewPick)
         void SetSectionViewPickMode(bool partSelection, bool nodeOrElementSelection)
         {
@@ -251,6 +255,7 @@ namespace vtkn
         void SetNormalView();
         void SetVerticalView();
         void ResetCameraToBounds();
+        void FitCameraToBounds();
         void FinishViewChange();
         void ResetClippingRange();
         void AdjustCameraDistance();
@@ -284,6 +289,12 @@ namespace vtkn
         void UpdateAmbientOcclusionRadius();
         void ApplySupersampledPixelSizes();
         void PickWithoutBasePass(const std::function<void()>& pick);
+        std::string PickActorOnRay(vtkRenderer* renderer,
+                                   const std::vector<std::pair<std::string, PartActor*>>& candidates,
+                                   const std::vector<PartActor*>& occluders, int x, int y, double tolerance);
+        std::string PickDotOnDisplay(vtkRenderer* renderer,
+                                     const std::vector<std::pair<std::string, PartActor*>>& candidates, int x, int y,
+                                     double distance);
         std::vector<uint8_t> ReadPixelsInOverlappingTiles(int magnification, int& width, int& height);
         bool AmbientOcclusion = false;
         double AmbientOcclusionRelativeRadius = 0.05;
@@ -331,6 +342,12 @@ namespace vtkn
         void ApplyEdgesVisibility(PartActor& actor, vtkn_layer layer, bool partsDrawElementEdges);
         bool PartsDrawElementEdges();
         vtkSmartPointer<vtkRenderer> SelectionRenderer;
+        // The halo of the mouse highlight, drawn under the selection layer so that the highlight covers it
+        vtkSmartPointer<vtkRenderer> HaloRenderer;
+        // The mouse highlight and its halo, drawn over the selection layer so that what the mouse is on covers what
+        // is selected instead of fighting with it for the same depth
+        vtkSmartPointer<vtkRenderer> MouseHighlightHaloRenderer;
+        vtkSmartPointer<vtkRenderer> MouseHighlightRenderer;
         // The base layer actors that are not parts (symbols, constraint faces, nodes): Parts holds only what
         // picking and the parts of the checks consider
         std::map<std::string, std::unique_ptr<PartActor>> BaseActors;
@@ -343,6 +360,8 @@ namespace vtkn
                                                     bool edgesDrawnByParts);
         std::map<std::string, std::unique_ptr<PartActor>> OverlayParts;
         std::vector<std::unique_ptr<PartActor>> SelectedParts;
+        // The highlighted symbols by name, which a symbol pick finds where the symbols they cover are hidden
+        std::map<const PartActor*, std::string> SelectedSymbolNames;
         HighlightColors Highlight;
         // Section view (Geometry/vtkNativeSectionView.cpp)
         void ClearSectionViewActors();
@@ -389,8 +408,31 @@ namespace vtkn
             vtkRenderer* Renderer;
             bool Current;
         };
-        vtkRenderer* GetHighlightRenderer();
+        vtkRenderer* GetHighlightRenderer(const vtkn_highlight_style& style);
         void AddHighlightActor(vtkActor* actor, const vtkn_highlight_style& style);
+        void AddHighlightHalo(vtkDataSet* data, vtkPolyData* lineJoints, const vtkn_highlight_style& style);
+        void UpdateMouseHighlightLayersDraw();
+        // The halos and round joints of the selected lines, by the geometry of the selected actor they belong to
+        struct SelectionHaloEntry
+        {
+            vtkSmartPointer<vtkActor> Actor;
+            vtkRenderer* Renderer;
+            vtkSmartPointer<vtkActor> Source;
+        };
+        void AddSelectionHalo(PartActor& actor);
+        void AddSelectionHaloActor(vtkActor* halo, vtkRenderer* renderer, vtkActor* source);
+        void ClearSelectionHalos();
+        static void OnHaloRendererStart(vtkObject* caller, unsigned long eventId, void* clientData, void* callData);
+        std::vector<SelectionHaloEntry> SelectionHalos;
+        // The glow of the small selected items. The one of the secondary highlight color is drawn under the one of
+        // the primary color
+        static constexpr float SelectionGlowDiameter = 40;
+        static constexpr float SecondarySelectionGlowDiameter = 40;
+        void AddSelectionGlow(PartActor& actor);
+        bool SelectionGlowEnabled = true;
+        std::unique_ptr<SmallFeatureGlow> SecondarySelectionGlow;
+        std::unique_ptr<SmallFeatureGlow> SelectionGlow;
+        vtkSmartPointer<vtkCallbackCommand> HaloRendererCommand;
         std::map<std::string, vtkSmartPointer<vtkUnstructuredGrid>> VolumeGrids;
         std::vector<HighlightEntry> Highlights;
         bool SectionViewPartSelection = true;

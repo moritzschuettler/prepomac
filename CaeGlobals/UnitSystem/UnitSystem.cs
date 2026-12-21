@@ -223,6 +223,13 @@ namespace CaeGlobals
                 else return Pressure.GetAbbreviation(_pressureUnit);
             }
         }
+        public string CompressibilityUnitAbbreviation
+        {
+            get
+            {
+                return StringCompressibilityConverter.GetUnitAbbreviation(_pressureUnit);
+            }
+        }
         public string DensityUnitAbbreviation
         {
             get
@@ -643,6 +650,7 @@ namespace CaeGlobals
             StringForcePerLengthDefaultConverter.SetUnit = ForcePerLengthUnitAbbreviation;
             StringMomentConverter.SetUnit = MomentUnitAbbreviation;
             StringPressureConverter.SetUnit = PressureUnitAbbreviation;
+            StringCompressibilityConverter.SetUnit = PressureUnitAbbreviation;
             StringDensityConverter.SetUnit = DensityUnitAbbreviation;
             StringEnergyConverter.SetUnit = EnergyUnitAbbreviation;
             StringEnergyPerVolumeConverter.SetEnergyUnit = EnergyUnitAbbreviation;

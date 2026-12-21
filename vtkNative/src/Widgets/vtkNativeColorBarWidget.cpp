@@ -77,7 +77,8 @@ namespace vtkn
         FooterOffset[1] = Padding;
         int sizeFooter[2];
         GetTextSize(TextMapperFooter, Renderer, sizeFooter);
-        double size1[2] = { FooterOffset[0] + sizeFooter[0], FooterOffset[1] + sizeFooter[1] + spacing };
+        double footerSpacing = sizeFooter[1] > 0 ? spacing : 0;
+        double size1[2] = { FooterOffset[0] + sizeFooter[0], FooterOffset[1] + sizeFooter[1] + footerSpacing };
         // Labels
         std::string label;
         for (size_t i = 0; i < Labels.size(); i++)

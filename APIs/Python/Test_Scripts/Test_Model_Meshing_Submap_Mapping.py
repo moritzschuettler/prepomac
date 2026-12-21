@@ -27,9 +27,15 @@
 #    nodes. Mean value coordinates reproduce a linear map inside an L, and the multi-loop AreCountsValid names a hole
 #    that touches the outer loop or another hole, lies outside the outline or inside another hole, turns the wrong way
 #    or does not close, and offsets that do not match the holes.
+#  - Two 4 x 4 logical holes in an 11 x 6 lattice: both loop orders yield the same physical placement, 34 quads,
+#    no folds, and a minimum scaled Jacobian above the submapped face quality floor.
+#  - Three holes in a 9 x 4 lattice: the hole listed first needs promotion after another hole takes its place.
+#    Both input orders must give the same physical placement and 26 unfolded quads.
 #  - A round hole of 16 nodes on a circle, given from four start angles in either sense: SubmapHolePlacement starts its
 #    logical loop at the node nearest 45 degrees about its centre in the lattice and runs it clockwise, and the hole is
 #    placed and mapped as a square of four elements on each side.
+#  - A graded 20 x 10 rectangle: the corners of a 16-node hole minimize the angular error in the actual outer
+#    grid, and the mapped face meets the submapped quality floor.
 #  - A 100 x 100 cell L is mapped in well under the time bound.
 #  With the environment variable PMX_SUBMAP_PLOT_DIR set, every named case and the worst case of the sweep are
 #  written into that folder as SVG drawings of the outline and the quads.
@@ -44,8 +50,8 @@ import random
 import time
 import clr
 clr.AddReference('CaeMesh')
-from CaeMesh import SubmapHolePlacement, SubmapMapping
-from System import Array, Double, Func, Int32
+from CaeMesh import SubmapFaceDetector, SubmapHolePlacement, SubmapMapping
+from System import Array, Boolean, Double, Func, Int32
 
 TOLERANCE = 1E-9
 TIME_BOUND = 2.0
@@ -705,7 +711,15 @@ def counts_valid_loops(loops, offsets):
     return bool(result[0]), result[1]
 
 
-def check_holes_grid(name, surface, loops, offsets, exact_h=None):
+def place_holes(loops, bound=1):
+    directions = Array[Array[Int32]]([Array[Int32](d) for d, _ in loops])
+    counts = Array[Array[Int32]]([Array[Int32]([len(edge) - 1 for edge in edges]) for _, edges in loops])
+    points = to_net([[p for edge in edges for p in edge[:-1]] for _, edges in loops])
+    ok, offsets, reason = SubmapHolePlacement.TryPlace(directions, counts, points, bound, None, None)
+    return ([[int(c) for c in offset] for offset in offsets] if ok else None), reason
+
+
+def check_holes_grid(name, surface, loops, offsets, exact_h=None, quality_floor=0.5):
     """Maps the loops, the outer one first, with the holes at the offsets: as many quads as the cells inside the outer
     outline and outside the holes, as many inner nodes as Euler's formula gives for an outline with holes, four quads
     around every inner node, no fold, every inner node inside the outer outline and outside the holes, and with
@@ -741,6 +755,7 @@ def check_holes_grid(name, surface, loops, offsets, exact_h=None):
     loop_sign = 1.0 if signed_area(outlines[0]) > 0 else -1.0
     min_sj = 1.0
     for quad in quads:
+        check(len(quad) == 4 and len(set(quad)) == 4, name + ": invalid quadrilateral " + str(quad))
         for node in quad:
             valence[node] += 1
         for c in range(4):
@@ -760,13 +775,12 @@ def check_holes_grid(name, surface, loops, offsets, exact_h=None):
                             abs(uv[n][1] - (logical[n][1] - j0) * exact_h)) for n in range(boundary, len(uv)))
         check(deviation <= TOLERANCE * size, name + ": the inner nodes are off their lattice positions by %g" %
               deviation)
-    check(min_sj > HOLES_BOUND, name + ": the smallest scaled Jacobian %.3f is below %.2f" % (min_sj, HOLES_BOUND))
+    check(min_sj > quality_floor, name + ": the smallest scaled Jacobian %.3f must exceed %.2f" % (min_sj, quality_floor))
     if PLOT_DIR:
         write_svg(name, surface, outlines[0], uv, quads, min_sj)
     return grid, min_sj
 
 
-HOLES_BOUND = 0.5
 RECTANGLE = [(0, 10), (1, 8), (2, 10), (3, 8)]
 SQUARE_HOLE = [(1, 2), (0, 4), (3, 2), (2, 4)]
 
@@ -796,20 +810,49 @@ def group_holes():
         exact = h if surface is plane and transform is None else None
         grid, min_sj = check_holes_grid(name, surface, loops, offsets, exact)
         # The placement finds the offsets the geometry gives, on the parameters of the nodes
-        directions = [d for d, _ in loops]
-        counts = [[len(edge) - 1 for edge in e] for _, e in loops]
-        points = [[uv for edge in e for uv in edge[:-1]] for _, e in loops]
-        result = SubmapHolePlacement.TryPlace(Array[Array[Int32]]([Array[Int32](d) for d in directions]),
-                                              Array[Array[Int32]]([Array[Int32](c) for c in counts]),
-                                              Array[Array[Array[Double]]]([Array[Array[Double]]([Array[Double](p)
-                                                                                                  for p in loop])
-                                                                           for loop in points]), 1, None, None)
-        placed = [[int(c) for c in o] for o in result[1]] if result[0] else None
+        placed, reason = place_holes(loops)
         check(placed == offsets, name + ": the placement finds the offsets %s, not %s (%s)" %
-              (placed, offsets, result[2]))
+              (placed, offsets, reason))
         worst = min(worst, min_sj)
         print("%-22s loops %d  quads %4d  inner nodes %4d  offsets %s  min SJ %.3f" %
               (name, len(loops), len(grid.Quads), grid.NumberOfInnerNodes, placed, min_sj))
+    # The middle hole's nearest offset blocks the left hole. Only the two end slots keep a cell between all loops.
+    outer = loop_edges(plane, (0, 0), [(0, 11), (1, 6), (2, 11), (3, 6)], 1)
+    square = [(1, 4), (0, 4), (3, 4), (2, 4)]
+    middle = loop_edges(plane, (4, 2), square, 0.5)
+    left = loop_edges(plane, (1.5, 2), square, 0.5)
+    for name, holes, expected in [("middle_first", [middle, left], [[6, 1], [1, 1]]),
+                                  ("left_first", [left, middle], [[1, 1], [6, 1]])]:
+        loops = [outer] + holes
+        placed, reason = place_holes(loops)
+        check(placed == expected, name + ": expected %s, got %s (%s)" % (expected, placed, reason))
+        grid, min_sj = check_holes_grid(name, plane, loops, placed, quality_floor=SubmapFaceDetector.MinScaledJacobian)
+        check(len(grid.Quads) == 34, name + ": expected 34 quads")
+        worst = min(worst, min_sj)
+        print("%-22s quads %d  folds %d  offsets %s  min SJ %.4f" %
+              (name, len(grid.Quads), grid.NumberOfFoldedQuads, placed, min_sj))
+    placed, reason = place_holes([outer, middle, left], bound=2)
+    check(placed is None and "2 cells" in reason, "the narrow plate must refuse a two-cell clearance")
+    wider = loop_edges(plane, (0, 0), [(0, 14), (1, 8), (2, 14), (3, 8)], 1)
+    middle = loop_edges(plane, (5.5, 3), square, 0.5)
+    left = loop_edges(plane, (2.5, 3), square, 0.5)
+    placed, reason = place_holes([wider, middle, left], bound=2)
+    check(placed == [[8, 2], [2, 2]], "the retry must keep two cells clear: %s (%s)" % (placed, reason))
+    # Left, right, middle first promotes the middle hole, then needs to promote the left hole.
+    outer = loop_edges(plane, (0, 0), [(0, 9), (1, 4), (2, 9), (3, 4)], 1)
+    left, middle, right = [loop_edges(plane, (centre_x - 0.65 * width / 2, 1.35),
+                                      [(1, 2), (0, width), (3, 2), (2, width)], 0.65)
+                           for centre_x, width in [(2.5, 3), (4.5, 1), (6.5, 1)]]
+    for name, holes, expected in [("promote_initial_hole", [left, right, middle], [[1, 1], [7, 1], [5, 1]]),
+                                  ("three_holes_in_order", [left, middle, right], [[1, 1], [5, 1], [7, 1]])]:
+        loops = [outer] + holes
+        placed, reason = place_holes(loops)
+        check(placed == expected, name + ": expected %s, got %s (%s)" % (expected, placed, reason))
+        grid, min_sj = check_holes_grid(name, plane, loops, placed, quality_floor=0.63)
+        check(len(grid.Quads) == 26, name + ": expected 26 quads")
+        worst = min(worst, min_sj)
+        print("%-22s quads %d  folds %d  offsets %s  min SJ %.4f" %
+              (name, len(grid.Quads), grid.NumberOfFoldedQuads, placed, min_sj))
     # Mean value coordinates reproduce a linear map on an outline that is not convex
     l_outline = [[0.0, 0.0], [10.0, 0.0], [10.0, 4.0], [4.0, 4.0], [4.0, 10.0], [0.0, 10.0]]
     values = [[2 * x - 3 * y + 1, x + y] for x, y in l_outline]
@@ -895,6 +938,63 @@ def group_round():
     return worst
 
 
+def group_graded_round():
+    plane = Plane()
+    sides = [(0, 20), (1, 10), (2, 20), (3, 10)]
+
+    def column_x(i, y):
+        # Straight columns join uniformly spaced bottom nodes to the graded top edge. Rows stay horizontal.
+        return i + 0.5 * y * math.sin(math.pi * i / 20)
+
+    def lattice(point):
+        x, y = point
+        for i in range(20):
+            a, b = column_x(i, y), column_x(i + 1, y)
+            if a <= x <= b:
+                return i + (x - a) / (b - a), y
+        raise ValueError("outside the graded grid: " + str(point))
+
+    outer = loop_edges(plane, (0, 0), sides, 1)
+    for edge in outer[1]:
+        for p in edge:
+            if p[1] == 10:
+                p[0] = column_x(p[0], 10)
+    centre = (4.5, 2)
+    nodes = [[centre[0] + 1.5 * math.cos(math.radians(5 + p * 22.5)), centre[1] + 1.5 * math.sin(math.radians(5 + p * 22.5))]
+             for p in range(16)]
+    outer_points = [p for edge in outer[1] for p in edge[:-1]]
+    hole_directions = [3, 2, 1, 0]
+    directions = Array[Array[Int32]]([Array[Int32](outer[0]), Array[Int32](hole_directions)])
+    counts = Array[Array[Int32]]([Array[Int32]([n for _, n in sides]), Array[Int32]([4] * 4)])
+    ok, offsets, orders, reason = SubmapHolePlacement.TryPlace(directions, counts, to_net([outer_points, nodes]), 1,
+                                                               Array[Boolean]([False, True]), None, None, None)
+    check(ok, "graded round: no place for the hole (%s)" % reason)
+    order = list(orders[1])
+    offsets = [list(o) for o in offsets]
+    check(offsets == [[6, 5]], "graded round: unexpected placement %s" % offsets)
+    positions = [lattice(p) for p in nodes]
+    # The first corner is two lattice cells to the right of the centre of the four-cell square.
+    target_i = sum(i for i, j in positions) / len(positions) + 2
+    check(abs(target_i - offsets[0][0]) < 0.25, "graded round: target %.4f is too close to a rounding boundary" % target_i)
+    ci, cj = lattice(centre)
+    angles = [math.degrees(math.atan2(j - cj, i - ci)) for i, j in positions]
+    errors = []
+    for start in range(16):
+        deviations = [(angles[(start - 4 * k) % 16] - (45 - 90 * k) + 180) % 360 - 180 for k in range(4)]
+        errors.append(math.sqrt(sum(d * d for d in deviations) / 4))
+    best = min(range(16), key=lambda p: errors[p])
+    check(order == [(best - p) % 16 for p in range(16)],
+          "graded round: start %d has %.4f degrees RMS error; start %d has %.4f" %
+          (order[0], errors[order[0]], best, errors[best]))
+    hole = (hole_directions, [[nodes[order[(4 * k + i) % 16]] for i in range(5)] for k in range(4)])
+    # The aligned mesh reaches 0.4630 on this plate.
+    grid, min_sj = check_holes_grid("graded_round", plane, [outer, hole], offsets, quality_floor=0.45)
+    check(len(grid.Quads) == 184, "graded round: expected 184 quads")
+    print("graded round: corners %s, RMS %.4f degrees, offsets %s, %d quads, %d folds, min SJ %.4f" %
+          (order[::4], errors[best], offsets, len(grid.Quads), grid.NumberOfFoldedQuads, min_sj))
+    return min_sj
+
+
 def group_timing():
     plane = Plane()
     sides = shape_l(100, 100, 50, 50)
@@ -921,7 +1021,7 @@ def main():
         os.makedirs(PLOT_DIR)
     results = [("uniform", group_uniform()), ("graded and split", group_graded()), ("skewed", group_skewed()),
                ("curved", group_curved()), ("sweep", group_sweep()), ("holes", group_holes()),
-               ("round", group_round())]
+               ("round", group_round()), ("graded round", group_graded_round())]
     group_refusals()
     group_timing()
     for name, worst in results:

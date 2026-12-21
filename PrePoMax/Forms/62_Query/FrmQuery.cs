@@ -801,7 +801,7 @@ namespace PrePoMax.Forms
         }
         private void UpdateQueryNumberFormat()
         {
-            _queryNumberFormat = _controller.Settings.NumberFormat.GetNumberFormat();
+            _queryNumberFormat = _controller.Settings.General.GetNumberFormat();
         }
         public void Highlight()
         {

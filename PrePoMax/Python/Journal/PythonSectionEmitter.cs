@@ -52,6 +52,8 @@ namespace PrePoMax.Python.Journal
             {
                 method = verb + "_composite_shell";
                 PythonJournalWriter.AddPositional(arguments, "region", region);
+                // The layers are written whole, so a replace names a material a remove took away, which the API keeps
+                // by the name a layer of the section holds
                 List<string> rows = new List<string>();
                 foreach (CompositeLayer layer in compositeShellSection.Layers)
                 {

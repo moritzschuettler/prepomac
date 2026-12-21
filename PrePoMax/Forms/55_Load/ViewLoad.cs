@@ -38,7 +38,16 @@ namespace PrePoMax
         [OrderedDisplayName(0, 10, "Region type")]
         [DescriptionAttribute("Select the region type for the creation of the load.")]
         [Id(1, 2)]
-        public override string RegionType { get { return base.RegionType; } set { base.RegionType = value; } }
+        public override string RegionType
+        {
+            get { return base.RegionType; }
+            set
+            {
+                base.RegionType = value;
+                // A whole model load names no region
+                if (GetBase().RegionType == RegionTypeEnum.WholeModel) GetBase().RegionName = "";
+            }
+        }
         //
         [CategoryAttribute("Region")]
         [OrderedDisplayName(1, 10, "Hidden")]
@@ -75,7 +84,8 @@ namespace PrePoMax
         {
             base.UpdateRegionVisibility();
             // Hide SelectionHidden
-            if (base.RegionType == RegionTypeEnum.Selection.ToFriendlyString())
+            if (base.RegionType == RegionTypeEnum.Selection.ToFriendlyString() ||
+                base.RegionType == RegionTypeEnum.WholeModel.ToFriendlyString())
             {
                 DynamicCustomTypeDescriptor.GetProperty(nameof(SelectionHidden)).SetIsBrowsable(false);
             }

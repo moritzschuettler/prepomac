@@ -64,6 +64,16 @@ namespace APIs.Python.Model
             return this[material.Name];
         }
         //
+        [PythonAPI("Sets the complete material list in order as one command. A name retains the material and its " +
+                   "keyword edits. A dictionary creates a fresh material, even under an existing name. It takes " +
+                   "the arguments of add and optionally active (default True). Omitted materials are removed.",
+                   Arguments = "materials: list[str or dict]", Returns = "None",
+                   Example = "pmx.model.materials.set_all(['Steel', dict(name='Copper', properties=pmx.create.density(8.96e-9))])")]
+        public void set_all(object materials)
+        {
+            _service.SetAll(materials);
+        }
+        //
         // The characters Material adds to the ones every name may contain
         protected override HashSet<char> GetAdditionalNameCharacters()
         {

@@ -177,7 +177,7 @@ namespace CaeMesh.Sweep
                 if (sourceTags.Length != targetTags.Length)
                     throw new CaeException("An edge splitting the sweep target and the edge of the source below it carry " +
                                            "a different number of nodes.");
-                AlignCurveNodes(sourceCoor, ref targetTags, ref targetCoor);
+                AlignCurveNodes(sourceCoor, IsClosedCurve(entry.Value), ref targetTags, ref targetCoor);
                 //
                 for (int i = 0; i < sourceTags.Length; i++)
                 {
@@ -229,13 +229,15 @@ namespace CaeMesh.Sweep
         }
         /// <summary>
         /// The nodes of a meshed curve, its end vertices included, in the order along the curve: from the node
-        /// at the curve's first vertex, each next node is the nearest one not yet taken.
+        /// at the curve's first vertex, each next node is the nearest one not yet taken. Gmsh lists the node of the
+        /// single vertex of a closed curve at both its ends, and it is taken once.
         /// </summary>
         private static void GetOrderedCurveNodes(int edgeId, out IntPtr[] tags, out double[] coor)
         {
             IntPtr[] allTags;
             double[] allCoor;
             Gmsh.Model.Mesh.GetNodes(out allTags, out allCoor, 1, edgeId, true, false);
+            RemoveRepeatedNodes(ref allTags, ref allCoor);
             int[] vertexIds;
             double[] current;
             Gmsh.Model.GetAdjacencies(1, edgeId, out _, out vertexIds);
@@ -268,11 +270,15 @@ namespace CaeMesh.Sweep
         }
         /// <summary>
         /// Reverses the target nodes when they run against the source nodes, judged by the summed distance
-        /// between the source nodes carried onto the target and the target nodes in either order.
+        /// between the source nodes carried onto the target and the target nodes in either order. The nodes of a
+        /// closed curve both start at its single vertex, which a reversed run keeps first: reversed end for end, it
+        /// would pair every node with the neighbour of the node above it and twist the sweep lines around the curve.
         /// </summary>
-        private static void AlignCurveNodes(double[] sourceCoor, ref IntPtr[] targetTags, ref double[] targetCoor)
+        private static void AlignCurveNodes(double[] sourceCoor, bool closed, ref IntPtr[] targetTags,
+                                            ref double[] targetCoor)
         {
             int count = targetTags.Length;
+            Func<int, int> reversed = i => closed ? (count - i) % count : count - 1 - i;
             // The vector between the two edges, which is what the source has to be carried by before the two
             // runs can be compared. Taken from the nodes themselves, so that no translation has to be passed in
             double[] carry = new double[3];
@@ -283,7 +289,7 @@ namespace CaeMesh.Sweep
             double backward = 0;
             for (int i = 0; i < count; i++)
             {
-                int j = count - 1 - i;
+                int j = reversed(i);
                 for (int k = 0; k < 3; k++)
                 {
                     double carried = sourceCoor[3 * i + k] + carry[k];
@@ -297,11 +303,38 @@ namespace CaeMesh.Sweep
             double[] reversedCoor = new double[3 * count];
             for (int i = 0; i < count; i++)
             {
-                reversedTags[i] = targetTags[count - 1 - i];
-                Array.Copy(targetCoor, 3 * (count - 1 - i), reversedCoor, 3 * i, 3);
+                reversedTags[i] = targetTags[reversed(i)];
+                Array.Copy(targetCoor, 3 * reversed(i), reversedCoor, 3 * i, 3);
             }
             targetTags = reversedTags;
             targetCoor = reversedCoor;
+        }
+        /// <summary>
+        /// Keeps the first of the nodes listed more than once.
+        /// </summary>
+        private static void RemoveRepeatedNodes(ref IntPtr[] tags, ref double[] coor)
+        {
+            HashSet<IntPtr> seen = new HashSet<IntPtr>();
+            List<IntPtr> keptTags = new List<IntPtr>();
+            List<double> keptCoor = new List<double>();
+            for (int i = 0; i < tags.Length; i++)
+            {
+                if (!seen.Add(tags[i])) continue;
+                keptTags.Add(tags[i]);
+                for (int k = 0; k < 3; k++) keptCoor.Add(coor[3 * i + k]);
+            }
+            if (keptTags.Count == tags.Length) return;
+            tags = keptTags.ToArray();
+            coor = keptCoor.ToArray();
+        }
+        /// <summary>
+        /// Whether the curve closes on itself, starting and ending at its single vertex.
+        /// </summary>
+        private static bool IsClosedCurve(int edgeId)
+        {
+            int[] vertexIds;
+            Gmsh.Model.GetAdjacencies(1, edgeId, out _, out vertexIds);
+            return vertexIds.Distinct().Count() < 2;
         }
         /// <summary>
         /// Builds the data for a block whose source mesh and boundary sweep lines are already

@@ -91,6 +91,14 @@ namespace CaeModel
             if (value <= 0) throw new CaeException(_positive);
             else return value;
         }
+        public void CheckTemperatures()
+        {
+            for (int i = 1; i < _thermalConductivityTemp.Length; i++)
+            {
+                if (_thermalConductivityTemp[i][1].Value <= _thermalConductivityTemp[i - 1][1].Value)
+                    throw new CaeException("Thermal conductivity temperatures must be strictly increasing.");
+            }
+        }
         // IContainsEquations
         public override void CheckEquations()
         {

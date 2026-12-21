@@ -20,6 +20,7 @@ using AutocompleteMenuNS;
 using CaeGlobals;
 using System.Diagnostics;
 using System.Drawing;
+using System.Runtime.InteropServices;
 
 namespace UserControls
 {
@@ -27,6 +28,9 @@ namespace UserControls
     public class TabEnabledPropertyGrid : PropertyGrid
     {
         // Variables                                                                                                                
+        [DllImport("user32.dll")]
+        private static extern short GetKeyState(int virtualKey);
+        //
         private AutocompleteMenu autocompleteMenu;
         private TextBox _editControl;
         private bool _tabInitialized;
@@ -34,6 +38,8 @@ namespace UserControls
         private bool _selectFirstProperty;
         private bool _selectFirstCategory;
         private bool _focusOnSelectedObjectChanged;
+        private bool _refreshingRows;
+        private bool _selectionChangedWhileRefreshingRows;
         private PropertyGridMissingValuePainter _missingValuePainter;
 
 
@@ -102,7 +108,7 @@ namespace UserControls
                 return;
             }
             // Handle tab key of the property grid
-            if (e.KeyCode == Keys.Tab)
+            if (e.KeyCode == Keys.Tab && !e.Shift)
             {
                 e.Handled = true;
                 e.SuppressKeyPress = true;
@@ -110,13 +116,7 @@ namespace UserControls
                 GridItem gridItem = this.SelectedGridItem;
                 if (gridItem == null) { return; }
                 // Create a collection all visible child grid items in property grid
-                GridItem root = gridItem;
-                while (root.GridItemType != GridItemType.Root)
-                {
-                    root = root.Parent;
-                }
-                List<GridItem> gridItems = new List<GridItem>();
-                this.FindItems(root, gridItems);
+                List<GridItem> gridItems = GetVisibleGridItems();
                 // Get position of selected grid item in collection
                 int index = gridItems.IndexOf(gridItem);
                 int nextIndex = index + 1;
@@ -274,27 +274,79 @@ namespace UserControls
 
             base.OnGotFocus(e);
         }
+        // Tabbing into the grid from the buttons enters it at its first row, and tabbing back at its last
         protected override void OnEnter(EventArgs e)
         {
-            //System.Diagnostics.Debug.WriteLine(DateTime.Now.Millisecond + " OnEnter");
-            // Get selected griditem
-            GridItem gridItem = this.SelectedGridItem;
-            if (gridItem == null) { return; }
-            // Create a collection all visible child griditems in propertygrid
-            GridItem root = gridItem;
-            while (root.GridItemType != GridItemType.Root)
+            List<GridItem> gridItems = GetVisibleGridItems();
+            if (gridItems.Count > 0)
             {
-                root = root.Parent;
+                if (!_readOnly && IsTabKeyDown())
+                {
+                    if ((ModifierKeys & Keys.Shift) != 0) SelectedGridItem = gridItems[gridItems.Count - 1];
+                    else SelectedGridItem = gridItems[0];
+                    //
+                    BeginInvoke(new Action(FocusSelectedGridItemValue));
+                }
+                else if (gridItems[0].Expanded) SelectedGridItem = gridItems[0];
             }
-            List<GridItem> gridItems = new List<GridItem>();
-            this.FindItems(root, gridItems);
-            //
-            if (gridItems.Count > 0 && gridItems[0].Expanded) this.SelectedGridItem = gridItems[0];
             //
             base.OnEnter(e);
         }
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (keyData == (Keys.Tab | Keys.Shift) && !_readOnly && !autocompleteMenu.Visible &&
+                SelectPreviousGridItem()) return true;
+            //
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+        // The grid finds the selected row again by its label, which repeats in the categories of the
+        // coordinates of two points, so the row is found by the names of its properties instead. The rows are
+        // rebuilt without painting and without reporting the row found by its label, so that row never shows
+        public override void Refresh()
+        {
+            GridItem selectedGridItem = SelectedGridItem;
+            string selectedPath = GetGridItemPath(selectedGridItem);
+            MethodInfo refreshRows = typeof(PropertyGrid).GetMethod("Refresh",
+                                                                    BindingFlags.Instance | BindingFlags.NonPublic,
+                                                                    null, new Type[] { typeof(bool) }, null);
+            if (selectedPath == null || refreshRows == null || _readOnly)
+            {
+                base.Refresh();
+                return;
+            }
+            //
+            try
+            {
+                _refreshingRows = true;
+                _selectionChangedWhileRefreshingRows = false;
+                refreshRows.Invoke(this, new object[] { true });
+                //
+                if (GetGridItemPath(SelectedGridItem) != selectedPath)
+                {
+                    GridItem root = GetRootGridItem();
+                    GridItem gridItem = root == null ? null : FindGridItem(root, selectedPath);
+                    if (gridItem != null) SelectedGridItem = gridItem;
+                }
+            }
+            finally
+            {
+                _refreshingRows = false;
+            }
+            //
+            if (_selectionChangedWhileRefreshingRows)
+                OnSelectedGridItemChanged(new SelectedGridItemChangedEventArgs(selectedGridItem, SelectedGridItem));
+            //
+            Invalidate(true);
+            Update();
+        }
         protected override void OnSelectedGridItemChanged(SelectedGridItemChangedEventArgs e)
         {
+            if (_refreshingRows)
+            {
+                _selectionChangedWhileRefreshingRows = true;
+                return;
+            }
+            //
             if (_readOnly)
             {
                 if (e.NewSelection?.GridItemType == GridItemType.Property)
@@ -378,6 +430,66 @@ namespace UserControls
             GridItem item = SelectedGridItem;
             while (item != null && item.GridItemType != GridItemType.Root) item = item.Parent;
             return item;
+        }
+        private List<GridItem> GetVisibleGridItems()
+        {
+            List<GridItem> gridItems = new List<GridItem>();
+            GridItem root = GetRootGridItem();
+            if (root != null) FindItems(root, gridItems);
+            return gridItems;
+        }
+        private bool SelectPreviousGridItem()
+        {
+            List<GridItem> gridItems = GetVisibleGridItems();
+            int index = gridItems.IndexOf(SelectedGridItem);
+            if (index <= 0) return false;
+            //
+            SelectedGridItem = gridItems[index - 1];
+            FocusSelectedGridItemValue();
+            return true;
+        }
+        private void FocusSelectedGridItemValue()
+        {
+            if (IsDisposed || !ContainsFocus) return;
+            //
+            Control gridView = GetGridView();
+            MethodInfo tabSelection = gridView.GetType().GetMethod("TabSelection",
+                                                                   BindingFlags.Instance | BindingFlags.Public |
+                                                                   BindingFlags.NonPublic);
+            tabSelection?.Invoke(gridView, null);
+        }
+        private Control GetGridView()
+        {
+            return (Control)typeof(PropertyGrid).GetField("gridView", BindingFlags.Instance | BindingFlags.NonPublic)
+                                                .GetValue(this);
+        }
+        private static bool IsTabKeyDown()
+        {
+            return (GetKeyState((int)Keys.Tab) & 0x8000) != 0;
+        }
+        private static string GetGridItemPath(GridItem gridItem)
+        {
+            List<string> names = new List<string>();
+            for (; gridItem != null && gridItem.GridItemType != GridItemType.Root; gridItem = gridItem.Parent)
+                names.Add(gridItem.PropertyDescriptor != null ? gridItem.PropertyDescriptor.Name : gridItem.Label);
+            if (names.Count == 0) return null;
+            //
+            names.Reverse();
+            return string.Join("\n", names);
+        }
+        private static GridItem FindGridItem(GridItem parent, string path)
+        {
+            foreach (GridItem gridItem in parent.GridItems)
+            {
+                string gridItemPath = GetGridItemPath(gridItem);
+                if (gridItemPath == path) return gridItem;
+                if (path.StartsWith(gridItemPath + "\n"))
+                {
+                    GridItem found = FindGridItem(gridItem, path);
+                    if (found != null) return found;
+                }
+            }
+            return null;
         }
         public void SelectFirstVisibleProperty()
         {

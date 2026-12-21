@@ -9,6 +9,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using CaeGlobals;
 
 namespace CaeMesh
@@ -56,25 +57,49 @@ namespace CaeMesh
 
 
         // Methods                                                                                                                  
-        public static RingFace[] Detect(FeMesh mesh, BasePart part)
+        public static RingFace[] Detect(FeMesh mesh, BasePart part, Func<int, bool> isWanted = null)
         {
             VisualizationData vis = part.Visualization;
             if (vis == null || vis.FaceCount == 0 || vis.FaceEdgeIds == null || vis.CellIdsByFace == null)
                 return new RingFace[0];
             //
+            // The loops of the faces are read face after face, as they share the vertices of the edges. The grids that
+            // tell a ring from another face of two loops, which are most of the work and need the loops of their own
+            // face only, are then laid side by side
             Dictionary<int, int[]> edgeIdVertexIds = new Dictionary<int, int[]>();
-            List<RingFace> ringFaces = new List<RingFace>();
+            List<Func<RingFace>> candidates = new List<Func<RingFace>>();
             for (int i = 0; i < vis.FaceCount; i++)
             {
-                RingFace ringFace = DetectFace(mesh, vis, i, edgeIdVertexIds);
+                if (isWanted != null && !isWanted(i)) continue;
+                Func<RingFace> candidate = PrepareFace(mesh, vis, i, edgeIdVertexIds);
+                if (candidate != null) candidates.Add(candidate);
+            }
+            RingFace[] detected = new RingFace[candidates.Count];
+            try
+            {
+                Parallel.For(0, detected.Length, i => { detected[i] = candidates[i](); });
+            }
+            catch (AggregateException ex)
+            {
+                throw ex.InnerException;
+            }
+            List<RingFace> ringFaces = new List<RingFace>();
+            foreach (var ringFace in detected)
+            {
                 if (ringFace != null) ringFaces.Add(ringFace);
             }
             return ringFaces.ToArray();
         }
-        private static RingFace DetectFace(FeMesh mesh, VisualizationData vis, int faceId, Dictionary<int, int[]> edgeIdVertexIds)
+        /// <summary>
+        /// The loops of a face of two loops that may be a ring, as the function that lays its grid and returns the ring
+        /// face, or null when the grid is too poor for one. Null for a face that is no ring by its loops already.
+        /// </summary>
+        private static Func<RingFace> PrepareFace(FeMesh mesh, VisualizationData vis, int faceId,
+                                                  Dictionary<int, int[]> edgeIdVertexIds)
         {
-            int[] faceEdgeIds = vis.FaceEdgeIds[faceId];
-            if (faceEdgeIds == null || faceEdgeIds.Length < 2 || faceId >= vis.CellIdsByFace.Length) return null;
+            if (vis.FaceEdgeIds[faceId] == null || faceId >= vis.CellIdsByFace.Length) return null;
+            int[] faceEdgeIds = TransfiniteFaceDetector.GetBoundaryEdgeIds(vis, faceId);
+            if (faceEdgeIds.Length < 2) return null;
             List<int[]> loopsEdgeIds;
             List<int[]> loopsVertexIds;
             if (!SubmapFaceDetector.GetBoundaryLoops(vis, faceEdgeIds, edgeIdVertexIds, out loopsEdgeIds, out loopsVertexIds) ||
@@ -145,11 +170,17 @@ namespace CaeMesh
                 innerPolylines = turned;
             }
             //
-            double meanDistance;
-            double quality = GetGridQuality(polylines[outer], innerPolylines, paired, frame, out meanDistance);
-            if (!(quality >= MinGridScaledJacobian)) return null;
-            return new RingFace(faceId, loopsVertexIds[outer], loopsEdgeIds[outer], innerVertexIds, innerEdgeIds, paired,
-                                GetMinDistance(polylines[outer], innerPolylines), meanDistance);
+            List<double[]>[] outerPolylines = polylines[outer];
+            int[] outerVertexIds = loopsVertexIds[outer];
+            int[] outerEdgeIds = loopsEdgeIds[outer];
+            return () =>
+            {
+                double meanDistance;
+                double quality = GetGridQuality(outerPolylines, innerPolylines, paired, frame, out meanDistance);
+                if (!(quality >= MinGridScaledJacobian)) return null;
+                return new RingFace(faceId, outerVertexIds, outerEdgeIds, innerVertexIds, innerEdgeIds, paired,
+                                    GetMinDistance(outerPolylines, innerPolylines), meanDistance);
+            };
         }
         /// <summary>
         /// The smallest distance between the polylines of two loops: of every point of one to every segment of the other.

@@ -25,19 +25,19 @@ namespace APIs.Python.Model
         private const string NetgenMeshArguments =
             "number_of_optimize_steps_2d: int = None, number_of_optimize_steps_3d: int = None, " +
             "quad_dominated: bool = None, transfinite_three_sided: str = None, transfinite_four_sided: bool = None, " +
-            "transfinite_angle_deg: float = None";
+            "transfinite_min_angle_deg: float = None";
         // The Gmsh item and its dialog take any number for these two, so a script may give the same, and the
         // description says where a value stops making a difference
         private const string GmshValueRanges =
-            "recombine_min_quality and transfinite_angle_deg take any finite number, as the dialog does. A " +
-            "face keeps its transfinite constraint when every corner angle lies between 180 - " +
-            "transfinite_angle_deg and transfinite_angle_deg, so 180 or more keeps it on every face and a " +
-            "smaller angle on fewer faces.";
+            "recombine_min_quality and transfinite_min_angle_deg take any finite number, as the dialog does. A " +
+            "face keeps its transfinite constraint when every corner angle lies between transfinite_min_angle_deg " +
+            "and 180 - transfinite_min_angle_deg, 30 degrees and 150 degrees by default, so 0 or less keeps it on " +
+            "every face and a larger angle on fewer faces.";
         // The dialog shows the minimum quality only while the item recombines and the angle only while it
         // structures a face, and the mesher uses them only then
         private const string GmshUnusedValues =
             "recombine_min_quality is used only while algorithm_recombine is not 'None', and " +
-            "transfinite_angle_deg only while transfinite_three_sided is not 'No' or transfinite_four_sided is " +
+            "transfinite_min_angle_deg only while transfinite_three_sided is not 'No' or transfinite_four_sided is " +
             "True; judged on the values the item ends up with, an unused one is refused naming the argument " +
             "that would use it and is left out of get_settings.";
         private const string ShellMmgArguments =
@@ -104,7 +104,7 @@ namespace APIs.Python.Model
                                                   "transfinite_four_sided");
                 NetgenMesh netgenMesh = (NetgenMesh)item;
                 if (netgenMesh.IsTransfiniteThreeSided || netgenMesh.TransfiniteFourSided)
-                    ModelItemValueReader.AddArguments(names, "transfinite_angle_deg");
+                    ModelItemValueReader.AddArguments(names, "transfinite_min_angle_deg");
             }
             else if (item is SweepMesh)
             {
@@ -126,7 +126,7 @@ namespace APIs.Python.Model
                 ModelItemValueReader.AddArguments(names, "allow_pyramid_elements");
                 names.Add("algorithm_2d", new string[] { "algorithm_mesh2_d" });
                 names.Add("algorithm_3d", new string[] { "algorithm_mesh3_d" });
-                ModelItemValueReader.AddArguments(names, "transfinite_angle_deg", "transfinite_three_sided");
+                ModelItemValueReader.AddArguments(names, "transfinite_min_angle_deg", "transfinite_three_sided");
             }
             else if (item is TetrahedralGmsh)
             {
@@ -139,6 +139,7 @@ namespace APIs.Python.Model
                 // A shell has no volume, and its dialog no 3D algorithm
                 names.Add("algorithm_2d", new string[] { "algorithm_mesh2_d" });
                 AddGmshArguments(names, (GmshSetupItem)item, true, "optimize_first_order_shell");
+                ModelItemValueReader.AddArguments(names, "boundary_layer");
                 // The angle and the size are read only while the item merges the faces, as the dialog shows them
                 ModelItemValueReader.AddArguments(names, "merge_faces");
                 if (((ShellGmsh)item).MergeFaces) ModelItemValueReader.AddArguments(names, "merge_angle_deg", "merge_max_size");
@@ -162,7 +163,7 @@ namespace APIs.Python.Model
                     ModelItemValueReader.AddArguments(names, "boundary_layer", "transfinite_three_sided",
                                                       "transfinite_four_sided");
                     if (shellQuadWild.IsTransfiniteThreeSided || shellQuadWild.TransfiniteFourSided)
-                        ModelItemValueReader.AddArguments(names, "transfinite_angle_deg");
+                        ModelItemValueReader.AddArguments(names, "transfinite_min_angle_deg");
                 }
             }
             //
@@ -181,7 +182,7 @@ namespace APIs.Python.Model
                                               "transfinite_four_sided");
             if (submapped) ModelItemValueReader.AddArguments(names, "transfinite_submapped");
             if (item.IsTransfiniteThreeSided || item.TransfiniteFourSided || (submapped && item.TransfiniteSubmapped))
-                ModelItemValueReader.AddArguments(names, "transfinite_angle_deg");
+                ModelItemValueReader.AddArguments(names, "transfinite_min_angle_deg");
             ModelItemValueReader.AddArguments(names, optimizeArguments);
         }
         // A value an argument sets in another form is reported in the form that argument takes, so the settings
@@ -407,7 +408,7 @@ namespace APIs.Python.Model
                    "The 3-sided and 4-sided faces are meshed free unless told otherwise: transfinite_three_sided " +
                    "is 'No' and transfinite_four_sided False by default. " +
                    "number_of_optimize_steps_2d and number_of_optimize_steps_3d are at least 0, and " +
-                   "transfinite_angle_deg lies between 0 and 180, both excluded. transfinite_angle_deg is used " +
+                   "transfinite_min_angle_deg lies between 0 and 180, both excluded. transfinite_min_angle_deg is used " +
                    "only while transfinite_three_sided is not 'No' or transfinite_four_sided is True; judged on " +
                    "the values the item ends up with, an unused angle is refused and left out of get_settings.",
                    Arguments = "name: str, selection: Selection, " + NetgenMeshArguments,
@@ -417,7 +418,7 @@ namespace APIs.Python.Model
                                                 object number_of_optimize_steps_3d = null, object quad_dominated = null,
                                                 object transfinite_three_sided = null,
                                                 object transfinite_four_sided = null,
-                                                object transfinite_angle_deg = null)
+                                                object transfinite_min_angle_deg = null)
         {
             string nameText = PythonValueConverter.ToText(name, "name", false);
             SelectionAPI selectionValue = PythonValueConverter.ToApiObject<SelectionAPI>(selection, "selection", false);
@@ -426,7 +427,7 @@ namespace APIs.Python.Model
             _service.ValidateNewName(nameText);
             NetgenMesh item = new NetgenMesh(nameText);
             ApplyNetgenMesh(item, number_of_optimize_steps_2d, number_of_optimize_steps_3d, quad_dominated,
-                            transfiniteThreeSided, transfinite_four_sided, transfinite_angle_deg);
+                            transfiniteThreeSided, transfinite_four_sided, transfinite_min_angle_deg);
             _service.Add(item, nameText, selectionValue);
             return this[nameText];
         }
@@ -441,7 +442,7 @@ namespace APIs.Python.Model
                                                     object quad_dominated = null,
                                                     object transfinite_three_sided = null,
                                                     object transfinite_four_sided = null,
-                                                    object transfinite_angle_deg = null)
+                                                    object transfinite_min_angle_deg = null)
         {
             string oldName = PythonValueConverter.ToText(old_name, "old_name", false);
             string nameText = PythonValueConverter.ToText(name, "name", true);
@@ -450,7 +451,7 @@ namespace APIs.Python.Model
                 PythonValueConverter.ToText(transfinite_three_sided, "transfinite_three_sided", true);
             NetgenMesh item = _service.CloneItem<NetgenMesh>(oldName);
             ApplyNetgenMesh(item, number_of_optimize_steps_2d, number_of_optimize_steps_3d, quad_dominated,
-                            transfiniteThreeSided, transfinite_four_sided, transfinite_angle_deg);
+                            transfiniteThreeSided, transfinite_four_sided, transfinite_min_angle_deg);
             return Replace(oldName, nameText, item, selectionValue);
         }
 
@@ -458,7 +459,7 @@ namespace APIs.Python.Model
                    GmshUnusedValues,
                    Arguments = "name: str, selection: Selection, algorithm_2d: str = None, " +
                                "algorithm_3d: str = None, recombine_min_quality: float = None, " +
-                               GmshRecombineArguments + ", transfinite_angle_deg: float = None, " +
+                               GmshRecombineArguments + ", transfinite_min_angle_deg: float = None, " +
                                "optimize_first_order_solid: str = None, optimize_high_order: str = None",
                    Returns = "MeshSetupItem")]
         public MeshSetupItemAPI add_tetrahedral_gmsh(object name, object selection, object algorithm_2d = null,
@@ -467,7 +468,7 @@ namespace APIs.Python.Model
                                                      object algorithm_recombine = null,
                                                      object transfinite_three_sided = null,
                                                      object transfinite_four_sided = null,
-                                                     object transfinite_angle_deg = null,
+                                                     object transfinite_min_angle_deg = null,
                                                      object optimize_first_order_solid = null,
                                                      object optimize_high_order = null)
         {
@@ -484,7 +485,7 @@ namespace APIs.Python.Model
             _service.ValidateNewName(nameText);
             TetrahedralGmsh item = new TetrahedralGmsh(nameText);
             ApplyTetrahedralGmsh(item, algorithm2d, algorithm3d, recombine_min_quality, algorithmRecombine,
-                                 transfiniteThreeSided, transfinite_four_sided, transfinite_angle_deg,
+                                 transfiniteThreeSided, transfinite_four_sided, transfinite_min_angle_deg,
                                  optimizeFirstOrderSolid, optimizeHighOrder);
             _service.Add(item, nameText, selectionValue);
             return this[nameText];
@@ -500,7 +501,7 @@ namespace APIs.Python.Model
                                                          object algorithm_recombine = null,
                                                          object transfinite_three_sided = null,
                                                          object transfinite_four_sided = null,
-                                                         object transfinite_angle_deg = null,
+                                                         object transfinite_min_angle_deg = null,
                                                          object optimize_first_order_solid = null,
                                                          object optimize_high_order = null)
         {
@@ -517,7 +518,7 @@ namespace APIs.Python.Model
             string optimizeHighOrder = PythonValueConverter.ToText(optimize_high_order, "optimize_high_order", true);
             TetrahedralGmsh item = _service.CloneItem<TetrahedralGmsh>(oldName);
             ApplyTetrahedralGmsh(item, algorithm2d, algorithm3d, recombine_min_quality, algorithmRecombine,
-                                 transfiniteThreeSided, transfinite_four_sided, transfinite_angle_deg,
+                                 transfiniteThreeSided, transfinite_four_sided, transfinite_min_angle_deg,
                                  optimizeFirstOrderSolid, optimizeHighOrder);
             return Replace(oldName, nameText, item, selectionValue);
         }
@@ -526,18 +527,40 @@ namespace APIs.Python.Model
                    "takes no 3D algorithm. transfinite_submapped, True by default like transfinite_four_sided, " +
                    "meshes the faces of one boundary loop whose corners all lie near 90 or 270 degrees, such as L, " +
                    "T and U shaped faces, as structured grids; a face whose grid would fold or be poor is meshed " +
-                   "free and the output says why. transfinite_angle_deg is also used while transfinite_submapped is " +
-                   "True. merge_faces, False by default, meshes the faces that join at less than merge_angle_deg " +
+                   "free and the output says why. transfinite_min_angle_deg is also used while transfinite_submapped is " +
+                   "True. boundary_layer is 'None', 'Holes', 'All' or 'Irregular' (default, used only with a recombination): the " +
+                   "faces meshed free " +
+                   "get one row of quads along every loop of their boundary but the outer one, with the edges inside " +
+                   "them, along every edge, or along the sides between their corners that break the rule below " +
+                   "or that the rows beside them would break, and the free mesh fills the rest; the structured " +
+                   "faces have such rows already, and with 'Irregular' their edges are turned, or a loop without a " +
+                   "corner gets rows all round, until they keep the rule, a face that cannot keeping its mesh as " +
+                   "laid. The " +
+                   "nodes on the edges and their numbers stay. A corner below 135 degrees in one quad keeps one " +
+                   "quad; the row is left out at the free end of an edge inside the face, where a seam leaves a loop " +
+                   "and where the face is one element thin; a corner beyond 225 degrees fans out into three quads. " +
+                   "Edges are turned before and after the rows, up to three at a time, so that every node of an " +
+                   "edge with rows lies in max(1, round(angle / 90)) elements (either number within 0.1 of half " +
+                   "way) and the other nodes of the elements at it in four. " +
+                   "Rows that fold or would lower the worst corner of the face below 0.45 and 80 % of that of its " +
+                   "free mesh are left out around the worst elements and laid again; a face that still does keeps " +
+                   "the free mesh and the output says why. With 'Irregular' a face keeps its mesh as gmsh or the " +
+                   "structured mesher left it unless the changed one holds 0.5 and 90 % of its worst corner and, " +
+                   "where it adds elements or lowers that corner, leaves fewer nodes off the rule, and the output " +
+                   "has one line for the part: how many faces were changed and how many keep their mesh. " +
+                   "merge_faces, False by default, meshes the faces that join at less than merge_angle_deg " +
                    "(20 by default, above 0 and below 90) as one surface, in regions no larger than merge_max_size " +
                    "(0, the default, stands for 36 maximum element sizes), so that the edges between them carry no " +
-                   "nodes; an edge with a local mesh size stays an edge of the mesh, no face is structured then, and " +
-                   "QuadDominant recombines as Blossom. merge_angle_deg and merge_max_size are refused while " +
-                   "merge_faces is off. " + GmshValueRanges + " " + GmshUnusedValues,
+                   "nodes; an edge with a local mesh size stays an edge of the mesh, no face is structured and no " +
+                   "boundary layer is laid then, and QuadDominant recombines as Blossom. merge_angle_deg and " +
+                   "merge_max_size are refused while merge_faces is off. " +
+                   GmshValueRanges + " " + GmshUnusedValues,
                    Arguments = "name: str, selection: Selection, algorithm_2d: str = None, " +
                                "recombine_min_quality: float = None, " +
                                GmshRecombineArguments + ", transfinite_submapped: bool = None, " +
-                               "transfinite_angle_deg: float = None, optimize_first_order_shell: str = None, " +
-                               "merge_faces: bool = None, merge_angle_deg: float = None, merge_max_size: float = None",
+                               "transfinite_min_angle_deg: float = None, optimize_first_order_shell: str = None, " +
+                               "boundary_layer: str = None, merge_faces: bool = None, " +
+                               "merge_angle_deg: float = None, merge_max_size: float = None",
                    Returns = "MeshSetupItem")]
         public MeshSetupItemAPI add_shell_gmsh(object name, object selection, object algorithm_2d = null,
                                                object recombine_min_quality = null,
@@ -545,8 +568,9 @@ namespace APIs.Python.Model
                                                object transfinite_three_sided = null,
                                                object transfinite_four_sided = null,
                                                object transfinite_submapped = null,
-                                               object transfinite_angle_deg = null,
+                                               object transfinite_min_angle_deg = null,
                                                object optimize_first_order_shell = null,
+                                               object boundary_layer = null,
                                                object merge_faces = null, object merge_angle_deg = null,
                                                object merge_max_size = null)
         {
@@ -558,11 +582,12 @@ namespace APIs.Python.Model
                 PythonValueConverter.ToText(transfinite_three_sided, "transfinite_three_sided", true);
             string optimizeFirstOrderShell =
                 PythonValueConverter.ToText(optimize_first_order_shell, "optimize_first_order_shell", true);
+            string boundaryLayer = PythonValueConverter.ToText(boundary_layer, "boundary_layer", true);
             _service.ValidateNewName(nameText);
             ShellGmsh item = new ShellGmsh(nameText);
             ApplyShellGmsh(item, algorithm2d, recombine_min_quality, algorithmRecombine,
-                           transfiniteThreeSided, transfinite_four_sided, transfinite_submapped, transfinite_angle_deg,
-                           optimizeFirstOrderShell);
+                           transfiniteThreeSided, transfinite_four_sided, transfinite_submapped, transfinite_min_angle_deg,
+                           optimizeFirstOrderShell, boundaryLayer);
             ApplyMergeFaces(item, merge_faces, merge_angle_deg, merge_max_size);
             _service.Add(item, nameText, selectionValue);
             return this[nameText];
@@ -578,8 +603,9 @@ namespace APIs.Python.Model
                                                    object transfinite_three_sided = null,
                                                    object transfinite_four_sided = null,
                                                    object transfinite_submapped = null,
-                                                   object transfinite_angle_deg = null,
+                                                   object transfinite_min_angle_deg = null,
                                                    object optimize_first_order_shell = null,
+                                                   object boundary_layer = null,
                                                    object merge_faces = null, object merge_angle_deg = null,
                                                    object merge_max_size = null)
         {
@@ -592,10 +618,11 @@ namespace APIs.Python.Model
                 PythonValueConverter.ToText(transfinite_three_sided, "transfinite_three_sided", true);
             string optimizeFirstOrderShell =
                 PythonValueConverter.ToText(optimize_first_order_shell, "optimize_first_order_shell", true);
+            string boundaryLayer = PythonValueConverter.ToText(boundary_layer, "boundary_layer", true);
             ShellGmsh item = _service.CloneItem<ShellGmsh>(oldName);
             ApplyShellGmsh(item, algorithm2d, recombine_min_quality, algorithmRecombine,
-                           transfiniteThreeSided, transfinite_four_sided, transfinite_submapped, transfinite_angle_deg,
-                           optimizeFirstOrderShell);
+                           transfiniteThreeSided, transfinite_four_sided, transfinite_submapped, transfinite_min_angle_deg,
+                           optimizeFirstOrderShell, boundaryLayer);
             ApplyMergeFaces(item, merge_faces, merge_angle_deg, merge_max_size);
             return Replace(oldName, nameText, item, selectionValue);
         }
@@ -605,12 +632,12 @@ namespace APIs.Python.Model
                    "and the volumes that are not structured. " + GmshValueRanges,
                    Arguments = "name: str, selection: Selection, allow_pyramid_elements: bool = False, " +
                                "algorithm_2d: str = None, algorithm_3d: str = None, recombine: bool = None, " +
-                               "transfinite_angle_deg: float = None, transfinite_three_sided: str = None",
+                               "transfinite_min_angle_deg: float = None, transfinite_three_sided: str = None",
                    Returns = "MeshSetupItem")]
         public MeshSetupItemAPI add_transfinite_mesh(object name, object selection,
                                                      object allow_pyramid_elements = null, object algorithm_2d = null,
                                                      object algorithm_3d = null, object recombine = null,
-                                                     object transfinite_angle_deg = null,
+                                                     object transfinite_min_angle_deg = null,
                                                      object transfinite_three_sided = null)
         {
             string nameText = PythonValueConverter.ToText(name, "name", false);
@@ -623,7 +650,7 @@ namespace APIs.Python.Model
             TransfiniteMesh item = new TransfiniteMesh(nameText);
             item.AllowPyramidElements = PythonValueConverter.ToBoolOrDefault(allow_pyramid_elements, false,
                                                                              "allow_pyramid_elements");
-            ApplyTransfiniteMesh(item, algorithm2d, algorithm3d, recombine, transfinite_angle_deg,
+            ApplyTransfiniteMesh(item, algorithm2d, algorithm3d, recombine, transfinite_min_angle_deg,
                                  transfiniteThreeSided);
             _service.Add(item, nameText, selectionValue);
             return this[nameText];
@@ -636,7 +663,7 @@ namespace APIs.Python.Model
                                                          object selection = null,
                                                          object allow_pyramid_elements = null,
                                                          object algorithm_2d = null, object algorithm_3d = null,
-                                                         object recombine = null, object transfinite_angle_deg = null,
+                                                         object recombine = null, object transfinite_min_angle_deg = null,
                                                          object transfinite_three_sided = null)
         {
             string oldName = PythonValueConverter.ToText(old_name, "old_name", false);
@@ -650,7 +677,7 @@ namespace APIs.Python.Model
             if (allow_pyramid_elements != null)
                 item.AllowPyramidElements = PythonValueConverter.ToBool(allow_pyramid_elements,
                                                                         "allow_pyramid_elements");
-            ApplyTransfiniteMesh(item, algorithm2d, algorithm3d, recombine, transfinite_angle_deg,
+            ApplyTransfiniteMesh(item, algorithm2d, algorithm3d, recombine, transfinite_min_angle_deg,
                                  transfiniteThreeSided);
             return Replace(oldName, nameText, item, selectionValue);
         }
@@ -673,12 +700,12 @@ namespace APIs.Python.Model
                    "True by default like transfinite_four_sided, meshes the source surfaces of one boundary loop " +
                    "whose corners all lie near 90 or 270 degrees as structured grids, also under QuadWild, which " +
                    "then leaves them to gmsh; a source whose grid would fold or be poor, or whose counts the walls " +
-                   "cannot give it, is meshed free and the output says why. transfinite_angle_deg is also used while " +
+                   "cannot give it, is meshed free and the output says why. transfinite_min_angle_deg is also used while " +
                    "transfinite_submapped is True. " + GmshUnusedValues,
                    Arguments = "name: str, selection: Selection, number_of_global_smooth_steps: int = 0, " +
                                "algorithm_2d: str = None, recombine_min_quality: float = None, " +
                                GmshRecombineArguments + ", transfinite_submapped: bool = None, " +
-                               "transfinite_angle_deg: float = None, " +
+                               "transfinite_min_angle_deg: float = None, " +
                                "optimize_first_order_shell: str = None, elements_per_layer: list[int] = None, " +
                                "quad_wild_flow_profile: str = None, quad_wild_alpha: float = None, " +
                                "quad_wild_smooth: bool = None, symmetry: str = None",
@@ -690,7 +717,7 @@ namespace APIs.Python.Model
                                                object transfinite_three_sided = null,
                                                object transfinite_four_sided = null,
                                                object transfinite_submapped = null,
-                                               object transfinite_angle_deg = null,
+                                               object transfinite_min_angle_deg = null,
                                                object optimize_first_order_shell = null,
                                                object elements_per_layer = null,
                                                object quad_wild_flow_profile = null, object quad_wild_alpha = null,
@@ -713,7 +740,7 @@ namespace APIs.Python.Model
                 item.Symmetry = PythonValueConverter.ToEnum<SweepSymmetryEnum>(symmetryText, "symmetry");
             item.NumberOfGlobalSmoothSteps = ToNumberOfGlobalSmoothSteps(number_of_global_smooth_steps ?? 0);
             ApplySweepMesh(item, algorithm2d, recombine_min_quality, algorithmRecombine, transfiniteThreeSided,
-                           transfinite_four_sided, transfinite_submapped, transfinite_angle_deg, optimizeFirstOrderShell,
+                           transfinite_four_sided, transfinite_submapped, transfinite_min_angle_deg, optimizeFirstOrderShell,
                            elements_per_layer);
             ApplySweepQuadWild(item, quadWildFlowProfile, quad_wild_alpha, quad_wild_smooth);
             _service.Add(item, nameText, selectionValue);
@@ -732,7 +759,7 @@ namespace APIs.Python.Model
                                                    object transfinite_three_sided = null,
                                                    object transfinite_four_sided = null,
                                                    object transfinite_submapped = null,
-                                                   object transfinite_angle_deg = null,
+                                                   object transfinite_min_angle_deg = null,
                                                    object optimize_first_order_shell = null,
                                                    object elements_per_layer = null,
                                                    object quad_wild_flow_profile = null, object quad_wild_alpha = null,
@@ -756,7 +783,7 @@ namespace APIs.Python.Model
             if (number_of_global_smooth_steps != null)
                 item.NumberOfGlobalSmoothSteps = ToNumberOfGlobalSmoothSteps(number_of_global_smooth_steps);
             ApplySweepMesh(item, algorithm2d, recombine_min_quality, algorithmRecombine, transfiniteThreeSided,
-                           transfinite_four_sided, transfinite_submapped, transfinite_angle_deg, optimizeFirstOrderShell,
+                           transfinite_four_sided, transfinite_submapped, transfinite_min_angle_deg, optimizeFirstOrderShell,
                            elements_per_layer);
             ApplySweepQuadWild(item, quadWildFlowProfile, quad_wild_alpha, quad_wild_smooth);
             return Replace(oldName, nameText, item, selectionValue);
@@ -764,10 +791,10 @@ namespace APIs.Python.Model
 
         [PythonAPI("Adds a QuadWild shell mesh item for the selected geometry. Every parameter that is not " +
                    "given keeps the application default. triangulation_mesher is Gmsh, Netgen or Mmg, " +
-                   "singularity_position and number_of_search_rounds are at least 0, and transfinite_angle_deg " +
-                   "lies from 90 to 180. preview=True shows the triangulation without running QuadWild, so " +
+                   "singularity_position and number_of_search_rounds are at least 0, and transfinite_min_angle_deg " +
+                   "lies from 0 to 90. preview=True shows the triangulation without running QuadWild, so " +
                    "smooth, alpha, flow_profile, boundary_layer, transfinite_three_sided, transfinite_four_sided " +
-                   "and transfinite_angle_deg are not used then, and transfinite_angle_deg is not used while " +
+                   "and transfinite_min_angle_deg are not used then, and transfinite_min_angle_deg is not used while " +
                    "transfinite_three_sided is 'No' and transfinite_four_sided False; judged on the values the " +
                    "item ends up with, an unused one is refused naming the argument that would use it and is " +
                    "left out of get_settings.",
@@ -778,7 +805,7 @@ namespace APIs.Python.Model
                                "old_algorithm: bool = None, pin_edge_nodes: bool = None, edge_rotations: bool = None, " +
                                "singularity_position: float = None, number_of_search_rounds: int = None, " +
                                "boundary_layer: str = None, transfinite_three_sided: str = None, " +
-                               "transfinite_four_sided: bool = None, transfinite_angle_deg: float = None",
+                               "transfinite_four_sided: bool = None, transfinite_min_angle_deg: float = None",
                    Returns = "MeshSetupItem")]
         public MeshSetupItemAPI add_shell_quad_wild(object name, object selection, object preview = null,
                                                     object smooth = null, object alpha = null,
@@ -790,7 +817,7 @@ namespace APIs.Python.Model
                                                     object number_of_search_rounds = null,
                                                     object boundary_layer = null, object transfinite_three_sided = null,
                                                     object transfinite_four_sided = null,
-                                                    object transfinite_angle_deg = null)
+                                                    object transfinite_min_angle_deg = null)
         {
             string nameText = PythonValueConverter.ToText(name, "name", false);
             SelectionAPI selectionValue = PythonValueConverter.ToApiObject<SelectionAPI>(selection, "selection", false);
@@ -806,7 +833,7 @@ namespace APIs.Python.Model
                                flowProfile, keep_files_on_failure, debug_visualization, old_algorithm,
                                pin_edge_nodes, edge_rotations, singularity_position, number_of_search_rounds,
                                boundaryLayer,
-                               transfiniteThreeSided, transfinite_four_sided, transfinite_angle_deg);
+                               transfiniteThreeSided, transfinite_four_sided, transfinite_min_angle_deg);
             _service.Add(item, nameText, selectionValue);
             return this[nameText];
         }
@@ -826,7 +853,7 @@ namespace APIs.Python.Model
                                                     object number_of_search_rounds = null,
                                                     object boundary_layer = null, object transfinite_three_sided = null,
                                                     object transfinite_four_sided = null,
-                                                    object transfinite_angle_deg = null)
+                                                    object transfinite_min_angle_deg = null)
         {
             string oldName = PythonValueConverter.ToText(old_name, "old_name", false);
             string nameText = PythonValueConverter.ToText(name, "name", true);
@@ -842,7 +869,7 @@ namespace APIs.Python.Model
                                flowProfile, keep_files_on_failure, debug_visualization, old_algorithm,
                                pin_edge_nodes, edge_rotations, singularity_position, number_of_search_rounds,
                                boundaryLayer,
-                               transfiniteThreeSided, transfinite_four_sided, transfinite_angle_deg);
+                               transfiniteThreeSided, transfinite_four_sided, transfinite_min_angle_deg);
             return Replace(oldName, nameText, item, selectionValue);
         }
         //
@@ -1144,7 +1171,7 @@ namespace APIs.Python.Model
                              ? PythonValueConverter.ToBool(transfiniteFourSided, "transfinite_four_sided")
                              : item.TransfiniteFourSided;
             RefuseUnusedTransfiniteAngle(transfiniteAngle, threeSided, fourSided);
-            double? angle = ToAngle(transfiniteAngle, "transfinite_angle_deg", 0, 180, false);
+            double? angle = ToAngle(transfiniteAngle, "transfinite_min_angle_deg", 0, 180, false);
             //
             if (steps2D.HasValue) item.OptimizeSteps2D = steps2D.Value;
             if (steps3D.HasValue) item.OptimizeSteps3D = steps3D.Value;
@@ -1152,7 +1179,7 @@ namespace APIs.Python.Model
                 item.QuadDominated = PythonValueConverter.ToBool(quadDominated, "quad_dominated");
             item.TransfiniteThreeSided = threeSided;
             item.TransfiniteFourSided = fourSided;
-            if (angle.HasValue) item.TransfiniteAngleDeg = angle.Value;
+            if (angle.HasValue) item.TransfiniteMinAngleDeg = angle.Value;
         }
         private static void ApplyShellMmg(ShellMmg item, object relativeSize, object relativeHausdorff,
                                           object hausdorff, object keepModelEdges)
@@ -1199,12 +1226,15 @@ namespace APIs.Python.Model
         private static void ApplyShellGmsh(ShellGmsh item, string algorithm2D, object recombineMinQuality,
                                            string algorithmRecombine, string transfiniteThreeSided,
                                            object transfiniteFourSided, object transfiniteSubmapped,
-                                           object transfiniteAngle, string optimizeFirstOrderShell)
+                                           object transfiniteAngle, string optimizeFirstOrderShell,
+                                           string boundaryLayer)
         {
             ApplyAlgorithms(item, algorithm2D, null);
             ApplyRecombination(item, recombineMinQuality, algorithmRecombine, transfiniteThreeSided,
                                transfiniteFourSided, transfiniteAngle, true, transfiniteSubmapped);
             ApplyOptimizeFirstOrderShell(item, optimizeFirstOrderShell);
+            if (boundaryLayer != null)
+                item.BoundaryLayer = PythonValueConverter.ToEnum<GmshBoundaryLayerEnum>(boundaryLayer, "boundary_layer");
         }
         // The angle and the size belong to the merging, so they are refused while the item does not merge, as the
         // dialog hides them then
@@ -1308,7 +1338,7 @@ namespace APIs.Python.Model
                                 : flowProfile != null ? "flow_profile" : boundaryLayer != null ? "boundary_layer"
                                 : transfiniteThreeSided != null ? "transfinite_three_sided"
                                 : transfiniteFourSided != null ? "transfinite_four_sided"
-                                : transfiniteAngle != null ? "transfinite_angle_deg" : null;
+                                : transfiniteAngle != null ? "transfinite_min_angle_deg" : null;
                 if (unused != null)
                     throw new PythonAPIException("The argument '" + unused + "' is not used with preview=True" +
                                                  (preview == null ? ", which the item keeps," : "") + " as the " +
@@ -1321,8 +1351,8 @@ namespace APIs.Python.Model
                              ? PythonValueConverter.ToBool(transfiniteFourSided, "transfinite_four_sided")
                              : item.TransfiniteFourSided;
             RefuseUnusedTransfiniteAngle(transfiniteAngle, threeSided, fourSided);
-            // The model holds the angle within 90 to 180 degrees
-            double? angle = ToAngle(transfiniteAngle, "transfinite_angle_deg", 90, 180, true);
+            // The model holds the angle within 0 to 90 degrees
+            double? angle = ToAngle(transfiniteAngle, "transfinite_min_angle_deg", 0, 90, true);
             //
             item.Preview = previewed;
             if (smooth != null) item.Smooth = PythonValueConverter.ToBool(smooth, "smooth");
@@ -1359,7 +1389,7 @@ namespace APIs.Python.Model
                 item.BoundaryLayer = PythonValueConverter.ToEnum<QuadWildBoundaryLayerEnum>(boundaryLayer, "boundary_layer");
             item.TransfiniteThreeSided = threeSided;
             item.TransfiniteFourSided = fourSided;
-            if (angle.HasValue) item.TransfiniteAngleDeg = angle.Value;
+            if (angle.HasValue) item.TransfiniteMinAngleDeg = angle.Value;
         }
         private static void ApplyAlgorithms(GmshSetupItem item, string algorithm2D, string algorithm3D)
         {
@@ -1403,14 +1433,14 @@ namespace APIs.Python.Model
                 minQuality = PythonValueConverter.ToFiniteDouble(recombineMinQuality, "recombine_min_quality");
             double? angle = null;
             if (transfiniteAngle != null)
-                angle = PythonValueConverter.ToFiniteDouble(transfiniteAngle, "transfinite_angle_deg");
+                angle = PythonValueConverter.ToFiniteDouble(transfiniteAngle, "transfinite_min_angle_deg");
             //
             item.AlgorithmRecombine = recombine;
             if (minQuality.HasValue) item.RecombineMinQuality = minQuality.Value;
             item.TransfiniteThreeSided = threeSided;
             item.TransfiniteFourSided = fourSided;
             if (submapped.HasValue) item.TransfiniteSubmapped = submapped.Value;
-            if (angle.HasValue) item.TransfiniteAngleDeg = angle.Value;
+            if (angle.HasValue) item.TransfiniteMinAngleDeg = angle.Value;
         }
         private static TransfiniteThreeSidedEnum ToTransfiniteThreeSided(string transfiniteThreeSided,
                                                                          TransfiniteThreeSidedEnum kept)
@@ -1430,12 +1460,12 @@ namespace APIs.Python.Model
                 transfiniteFourSided || transfiniteSubmapped == true) return;
             //
             if (transfiniteSubmapped.HasValue)
-                throw new PythonAPIException("The argument 'transfinite_angle_deg' is not used while the item ends " +
+                throw new PythonAPIException("The argument 'transfinite_min_angle_deg' is not used while the item ends " +
                                              "up with transfinite_three_sided='No', transfinite_four_sided=False " +
                                              "and transfinite_submapped=False, as no face is then structured. Give " +
                                              "transfinite_three_sided, transfinite_four_sided or " +
                                              "transfinite_submapped to use it.");
-            throw new PythonAPIException("The argument 'transfinite_angle_deg' is not used while the item ends up " +
+            throw new PythonAPIException("The argument 'transfinite_min_angle_deg' is not used while the item ends up " +
                                          "with transfinite_three_sided='No' and transfinite_four_sided=False, as " +
                                          "no face is then structured. Give transfinite_three_sided or " +
                                          "transfinite_four_sided to use it.");
@@ -1444,7 +1474,8 @@ namespace APIs.Python.Model
         {
             if (transfiniteAngle == null) return;
             //
-            item.TransfiniteAngleDeg = PythonValueConverter.ToFiniteDouble(transfiniteAngle, "transfinite_angle_deg");
+            item.TransfiniteMinAngleDeg = PythonValueConverter.ToFiniteDouble(transfiniteAngle,
+                                                                              "transfinite_min_angle_deg");
         }
         private static void ApplyOptimizeFirstOrderShell(GmshSetupItem item, string optimizeFirstOrderShell)
         {

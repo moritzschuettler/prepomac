@@ -39,6 +39,7 @@ namespace CaeMesh
                 {
                     int[] cellIds = vis.CellIdsByFace[face.FaceId];
                     if (cellIds == null || cellIds.Length == 0) continue;
+                    if (TransfiniteFaceDetector.HasInternalEdges(vis, face.FaceId)) continue;
                     // The centre of a cell of the face lies inside the face
                     int[] cell = vis.Cells[cellIds[cellIds.Length / 2]];
                     double[] inside = new double[3];

@@ -24,12 +24,14 @@ namespace CaeMesh
     {
         // Variables                                                                                                                
         // The faces that join smoothly are meshed as one surface (GmshFaceMerger)
+        [PmxKey(0)] private GmshBoundaryLayerEnum _boundaryLayer;                   // ISerializable
         [PmxKey(900)] private bool _mergeFaces;
         [PmxKey(901)] private double _mergeAngleDeg;
         [PmxKey(902)] private double _mergeMaxSize;
 
 
         // Properties                                                                                                               
+        public GmshBoundaryLayerEnum BoundaryLayer { get { return _boundaryLayer; } set { _boundaryLayer = value; } }
         public const double DefaultMergeAngleDeg = 20;
         // The size of a region when none is given, in maximum element sizes
         public const double MergeSizeInElementSizes = 36;
@@ -69,10 +71,13 @@ namespace CaeMesh
         public ShellGmsh(SerializationInfo info, StreamingContext context)
             : base(info, context)
         {
+            _boundaryLayer = GmshBoundaryLayerEnum.None;
             foreach (SerializationEntry entry in info)
             {
                 switch (entry.Name)
                 {
+                    case "_boundaryLayer":
+                        _boundaryLayer = (GmshBoundaryLayerEnum)entry.Value; break;
                     case "_mergeFaces":
                         _mergeFaces = (bool)entry.Value; break;
                     case "_mergeAngleDeg":
@@ -90,6 +95,8 @@ namespace CaeMesh
         public override void Reset()
         {
             base.Reset();
+            AlgorithmRecombine = GmshAlgorithmRecombineEnum.QuadDominant;
+            _boundaryLayer = GmshBoundaryLayerEnum.Irregular;
             _mergeFaces = false;
             _mergeAngleDeg = DefaultMergeAngleDeg;
             _mergeMaxSize = 0;
@@ -97,6 +104,7 @@ namespace CaeMesh
         public void CopyFrom(ShellGmsh shellGmsh)
         {
             base.CopyFrom(shellGmsh);
+            _boundaryLayer = shellGmsh._boundaryLayer;
             _mergeFaces = shellGmsh._mergeFaces;
             _mergeAngleDeg = shellGmsh._mergeAngleDeg;
             _mergeMaxSize = shellGmsh._mergeMaxSize;

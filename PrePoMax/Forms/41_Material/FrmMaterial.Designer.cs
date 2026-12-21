@@ -46,28 +46,22 @@ namespace PrePoMax.Forms
             System.Windows.Forms.TreeNode treeNode4 = new System.Windows.Forms.TreeNode("Elastic");
             System.Windows.Forms.TreeNode treeNode5 = new System.Windows.Forms.TreeNode("Elasticity", new System.Windows.Forms.TreeNode[] {
             treeNode4});
-            System.Windows.Forms.TreeNode treeNode6 = new System.Windows.Forms.TreeNode("Plastic");
-            System.Windows.Forms.TreeNode treeNode7 = new System.Windows.Forms.TreeNode("Plasticity", new System.Windows.Forms.TreeNode[] {
+            System.Windows.Forms.TreeNode treeNode6 = new System.Windows.Forms.TreeNode("Hyperelastic");
+            System.Windows.Forms.TreeNode treeNode7 = new System.Windows.Forms.TreeNode("Hyperelasticity", new System.Windows.Forms.TreeNode[] {
             treeNode6});
-            System.Windows.Forms.TreeNode treeNode8 = new System.Windows.Forms.TreeNode("Thermal Expansion");
-            System.Windows.Forms.TreeNode treeNode9 = new System.Windows.Forms.TreeNode("Thermal Conductivity");
-            System.Windows.Forms.TreeNode treeNode10 = new System.Windows.Forms.TreeNode("Specific Heat");
-            System.Windows.Forms.TreeNode treeNode11 = new System.Windows.Forms.TreeNode("Thermal", new System.Windows.Forms.TreeNode[] {
-            treeNode8,
-            treeNode9,
-            treeNode10});
-            System.Windows.Forms.TreeNode treeNode12 = new System.Windows.Forms.TreeNode("Composite Strength");
-            System.Windows.Forms.TreeNode treeNode13 = new System.Windows.Forms.TreeNode("Strength", new System.Windows.Forms.TreeNode[] {
+            System.Windows.Forms.TreeNode treeNode8 = new System.Windows.Forms.TreeNode("Plastic");
+            System.Windows.Forms.TreeNode treeNode9 = new System.Windows.Forms.TreeNode("Plasticity", new System.Windows.Forms.TreeNode[] {
+            treeNode8});
+            System.Windows.Forms.TreeNode treeNode10 = new System.Windows.Forms.TreeNode("Thermal Expansion");
+            System.Windows.Forms.TreeNode treeNode11 = new System.Windows.Forms.TreeNode("Thermal Conductivity");
+            System.Windows.Forms.TreeNode treeNode12 = new System.Windows.Forms.TreeNode("Specific Heat");
+            System.Windows.Forms.TreeNode treeNode13 = new System.Windows.Forms.TreeNode("Thermal", new System.Windows.Forms.TreeNode[] {
+            treeNode10,
+            treeNode11,
             treeNode12});
-            System.Windows.Forms.TreeNode treeNode14 = new System.Windows.Forms.TreeNode("Hyperelastic - Mooney-Rivlin");
-            System.Windows.Forms.TreeNode treeNode15 = new System.Windows.Forms.TreeNode("Hyperelastic - Neo Hooke");
-            System.Windows.Forms.TreeNode treeNode16 = new System.Windows.Forms.TreeNode("Hyperelastic - Ogden");
-            System.Windows.Forms.TreeNode treeNode17 = new System.Windows.Forms.TreeNode("Hyperfoam - Ogden");
-            System.Windows.Forms.TreeNode treeNode18 = new System.Windows.Forms.TreeNode("Hyperelasticity", new System.Windows.Forms.TreeNode[] {
-            treeNode14,
-            treeNode15,
-            treeNode16,
-            treeNode17});
+            System.Windows.Forms.TreeNode treeNode14 = new System.Windows.Forms.TreeNode("Composite Strength");
+            System.Windows.Forms.TreeNode treeNode15 = new System.Windows.Forms.TreeNode("Strength", new System.Windows.Forms.TreeNode[] {
+            treeNode14});
             System.Windows.Forms.DataGridViewCellStyle dataGridViewCellStyle1 = new System.Windows.Forms.DataGridViewCellStyle();
             System.Windows.Forms.ListViewItem listViewItem1 = new System.Windows.Forms.ListViewItem("1");
             System.Windows.Forms.ListViewItem listViewItem2 = new System.Windows.Forms.ListViewItem("2");
@@ -103,6 +97,7 @@ namespace PrePoMax.Forms
             this.lvAddedProperties = new UserControls.ListViewWithSelection();
             this.colName = ((System.Windows.Forms.ColumnHeader)(new System.Windows.Forms.ColumnHeader()));
             this.btnOKAddNew = new System.Windows.Forms.Button();
+            this.btnPlot = new System.Windows.Forms.Button();
             this.ttText = new System.Windows.Forms.ToolTip(this.components);
             this.gbData.SuspendLayout();
             this.gbProperties.SuspendLayout();
@@ -137,52 +132,43 @@ namespace PrePoMax.Forms
             treeNode5.Name = "Elasticity";
             treeNode5.Text = "Elasticity";
             treeNode5.ToolTipText = "Elasticity";
-            treeNode6.Name = "Plastic";
-            treeNode6.Text = "Plastic";
-            treeNode6.ToolTipText = "Plastic";
-            treeNode7.Name = "Plasticity";
-            treeNode7.Text = "Plasticity";
-            treeNode7.ToolTipText = "Plasticity";
-            treeNode8.Name = "Thermal Expansion";
-            treeNode8.Text = "Thermal Expansion";
-            treeNode8.ToolTipText = "Thermal Expansion";
-            treeNode9.Name = "Thermal Conductivity";
-            treeNode9.Text = "Thermal Conductivity";
-            treeNode9.ToolTipText = "Thermal Conductivity";
-            treeNode10.Name = "Specific Heat";
-            treeNode10.Text = "Specific Heat";
-            treeNode10.ToolTipText = "Specific Heat";
-            treeNode11.Name = "Thermal";
-            treeNode11.Text = "Thermal";
-            treeNode11.ToolTipText = "Thermal";
-            treeNode12.Name = "Composite Strength";
-            treeNode12.Text = "Composite Strength";
-            treeNode12.ToolTipText = "Ply strengths used by the composite failure criteria";
-            treeNode13.Name = "Strength";
-            treeNode13.Text = "Strength";
-            treeNode13.ToolTipText = "Strength";
-            treeNode14.Name = "Hyperelastic - Mooney-Rivlin";
-            treeNode14.Text = "Hyperelastic - Mooney-Rivlin";
-            treeNode14.ToolTipText = "Hyperelastic - Mooney-Rivlin";
-            treeNode15.Name = "Hyperelastic - Neo Hooke";
-            treeNode15.Text = "Hyperelastic - Neo Hooke";
-            treeNode15.ToolTipText = "Hyperelastic - Neo Hooke";
-            treeNode16.Name = "Hyperelastic - Ogden";
-            treeNode16.Text = "Hyperelastic - Ogden";
-            treeNode16.ToolTipText = "Hyperelastic - Ogden";
-            treeNode17.Name = "Hyperfoam - Ogden";
-            treeNode17.Text = "Hyperfoam - Ogden";
-            treeNode17.ToolTipText = "Hyperfoam - Ogden";
-            treeNode18.Name = "Hyperelasticity";
-            treeNode18.Text = "Hyperelasticity";
-            treeNode18.ToolTipText = "Hyperelasticity";
+            treeNode6.Name = "Hyperelastic";
+            treeNode6.Text = "Hyperelastic";
+            treeNode6.ToolTipText = "Hyperelastic material defined by a strain energy potential";
+            treeNode7.Name = "Hyperelasticity";
+            treeNode7.Text = "Hyperelasticity";
+            treeNode7.ToolTipText = "Hyperelasticity";
+            treeNode8.Name = "Plastic";
+            treeNode8.Text = "Plastic";
+            treeNode8.ToolTipText = "Plastic";
+            treeNode9.Name = "Plasticity";
+            treeNode9.Text = "Plasticity";
+            treeNode9.ToolTipText = "Plasticity";
+            treeNode10.Name = "Thermal Expansion";
+            treeNode10.Text = "Thermal Expansion";
+            treeNode10.ToolTipText = "Thermal Expansion";
+            treeNode11.Name = "Thermal Conductivity";
+            treeNode11.Text = "Thermal Conductivity";
+            treeNode11.ToolTipText = "Thermal Conductivity";
+            treeNode12.Name = "Specific Heat";
+            treeNode12.Text = "Specific Heat";
+            treeNode12.ToolTipText = "Specific Heat";
+            treeNode13.Name = "Thermal";
+            treeNode13.Text = "Thermal";
+            treeNode13.ToolTipText = "Thermal";
+            treeNode14.Name = "Composite Strength";
+            treeNode14.Text = "Composite Strength";
+            treeNode14.ToolTipText = "Ply strengths used by the composite failure criteria";
+            treeNode15.Name = "Strength";
+            treeNode15.Text = "Strength";
+            treeNode15.ToolTipText = "Strength";
             this.tvProperties.Nodes.AddRange(new System.Windows.Forms.TreeNode[] {
             treeNode3,
             treeNode5,
             treeNode7,
-            treeNode11,
-            treeNode18,
-            treeNode13});
+            treeNode9,
+            treeNode13,
+            treeNode15});
             this.tvProperties.RelatedColor = System.Drawing.Color.FromArgb(((int)(((byte)(235)))), ((int)(((byte)(223)))), ((int)(((byte)(235)))));
             this.tvProperties.SelectionBackColor = System.Drawing.SystemColors.Highlight;
             this.tvProperties.SelectionMode = UserControls.TreeViewSelectionMode.MultiSelectSameLevel;
@@ -400,7 +386,7 @@ namespace PrePoMax.Forms
             this.tpDataPoints.Location = new System.Drawing.Point(4, 24);
             this.tpDataPoints.Name = "tpDataPoints";
             this.tpDataPoints.Padding = new System.Windows.Forms.Padding(3);
-            this.tpDataPoints.Size = new System.Drawing.Size(435, 237);
+            this.tpDataPoints.Size = new System.Drawing.Size(435, 257);
             this.tpDataPoints.TabIndex = 1;
             this.tpDataPoints.Text = "Data points";
             // 
@@ -424,10 +410,11 @@ namespace PrePoMax.Forms
             this.dgvData.PasteSplitsOnTabOnly = false;
             this.dgvData.ShowErrorMsg = true;
             this.dgvData.ShowPlotMenu = false;
-            this.dgvData.Size = new System.Drawing.Size(429, 231);
+            this.dgvData.Size = new System.Drawing.Size(429, 251);
             this.dgvData.StartPlotAtZero = false;
             this.dgvData.TabIndex = 0;
             this.dgvData.XColName = "Default";
+            this.dgvData.CellValueChanged += new System.Windows.Forms.DataGridViewCellEventHandler(this.dgvData_CellValueChanged);
             // 
             // btnMoveDown
             // 
@@ -533,11 +520,24 @@ namespace PrePoMax.Forms
             this.btnOKAddNew.UseVisualStyleBackColor = true;
             this.btnOKAddNew.Click += new System.EventHandler(this.btnOKAddNew_Click);
             // 
+            // btnPlot
+            // 
+            this.btnPlot.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
+            this.btnPlot.Location = new System.Drawing.Point(18, 647);
+            this.btnPlot.Name = "btnPlot";
+            this.btnPlot.Size = new System.Drawing.Size(75, 23);
+            this.btnPlot.TabIndex = 18;
+            this.btnPlot.Text = "Plot";
+            this.btnPlot.UseVisualStyleBackColor = true;
+            this.btnPlot.Visible = false;
+            this.btnPlot.Click += new System.EventHandler(this.btnPlot_Click);
+            // 
             // FrmMaterial
             // 
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.None;
             this.CancelButton = this.btnCancel;
             this.ClientSize = new System.Drawing.Size(474, 681);
+            this.Controls.Add(this.btnPlot);
             this.Controls.Add(this.btnOKAddNew);
             this.Controls.Add(this.gbProperties);
             this.Controls.Add(this.gbData);
@@ -584,6 +584,7 @@ namespace PrePoMax.Forms
         private System.Windows.Forms.TabPage tpDataPoints;
         private UserControls.DataGridViewCopyPaste dgvData;
         private System.Windows.Forms.Button btnOKAddNew;
+        private System.Windows.Forms.Button btnPlot;
         private System.Windows.Forms.TextBox tbDescription;
         private System.Windows.Forms.Label lDescription;
         private System.Windows.Forms.CheckBox cbTemperatureDependent;

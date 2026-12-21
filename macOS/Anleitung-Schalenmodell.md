@@ -148,14 +148,22 @@ Die Linien innerhalb eines Bereichs tragen dann keine Knoten mehr: Splitterfläc
 CAD-Modells erzwingen keine schlechten Elemente. Die Transfinite-Optionen gibt es dabei nicht (ein
 Bereich ist keine Fläche mit drei oder vier Seiten), Quad Dominant rechnet wie Blossom.
 
-Gemessen am Rahmen (709 Flächen, Elementgröße 6 / 1,5 mm, Blossom):
+Gemessen am Rahmen mit 3.0.2 (709 Flächen, Elementgröße 6 / 1,5 mm, zweite Ordnung, Blossom, ohne Merge faces mit
+Boundary layer **None**):
 
 | | ohne | mit Merge faces |
 |---|---|---|
-| Netzflächen | 709 | 130 (617 Flächen in 38 Bereichen) |
-| Vierecke / Dreiecke | 29 616 / 1 186 | 25 262 / 586 |
-| schlechte Elemente (Höhe < 0,3 mm oder Winkel < 10° / > 170°) | 498 | 167 |
-| Zeit | 14 s | 24 s |
+| Netzflächen | 709 | 129 (617 Flächen in 38 Bereichen) |
+| Vierecke / Dreiecke | 24 277 / 1 224 | 21 138 / 588 |
+| schlechte Elemente (Höhe < 0,3 mm oder Winkel < 10° / > 170°) | 480 | 130 |
+| Zeit (nebenher liefen andere Rechnungen) | 13 s | 40 s |
+
+Ohne Merge faces unbedingt **Boundary layer: None** wählen: Die Voreinstellung Irregular von 3.0.2 legt Elementreihen
+an den Flächenrändern und braucht am Rahmen 252 s statt 13 s, ohne dass das Netz besser wird (549 statt 480 schlechte
+Elemente). Mit Merge faces wird sie nicht benutzt.
+
+An einer Stelle am Ausfallende (−419,6 / 82,4 / 78) hängen im Netz mit Merge faces vier Elemente an einer 0,5 mm langen
+Kante; diese Stelle vor der Rechnung ansehen.
 
 Das Netz bleibt dicht (keine neuen freien Kanten), die Normalen sind einheitlich, zweite Ordnung (S8R)
 funktioniert. Die Knoten eines Bereichs liegen auf der Hilfsvernetzung der Originalflächen, nicht exakt

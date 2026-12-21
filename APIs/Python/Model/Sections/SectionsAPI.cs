@@ -101,7 +101,7 @@ namespace APIs.Python.Model
             string nameText = PythonValueConverter.ToText(name, "name", false);
             _service.ValidateNewName(nameText, null);
             CompositeShellSection section = new CompositeShellSection(nameText, null, RegionTypeEnum.Selection,
-                                                                      ToLayers(layers), _service.GetIsTwoDimensional());
+                                                                      ToLayers(layers, null), _service.GetIsTwoDimensional());
             ApplyOffset(section.Offset, offset);
             if (symmetric != null) section.Symmetric = PythonValueConverter.ToBool(symmetric, "symmetric");
             AddSection(section, region, "elements");
@@ -198,7 +198,8 @@ namespace APIs.Python.Model
         }
 
         [PythonAPI("Replaces a composite shell section, keeping every value that is not given. layers replaces " +
-                   "all layers at once." + KeptReferenceNote,
+                   "all layers at once." + KeptReferenceNote + " The material of a layer is kept the same way, " +
+                   "given by the name a layer of the section holds.",
                    Arguments = "old_name: str, name: str = None, region: Selection or Region = None, " +
                                "layers: list[list] = None, offset: float = None, symmetric: bool = None",
                    Returns = "Section")]
@@ -208,7 +209,7 @@ namespace APIs.Python.Model
             string oldName = PythonValueConverter.ToText(old_name, "old_name", false);
             string nameText = PythonValueConverter.ToText(name, "name", true);
             CompositeShellSection section = Clone<CompositeShellSection>(oldName, "composite_shell");
-            if (layers != null) section.Layers = ToLayers(layers);
+            if (layers != null) section.Layers = ToLayers(layers, section);
             PythonModelArgumentCheck.SetEquation(section.Offset, ToEquationOrKeep(offset, section.Offset, "offset"),
                                                  "offset");
             if (symmetric != null) section.Symmetric = PythonValueConverter.ToBool(symmetric, "symmetric");
@@ -358,8 +359,9 @@ namespace APIs.Python.Model
             //
             return equation;
         }
-        // A row is [thickness, material_name, angle_deg]; the material is stored in the model's own spelling
-        private List<CompositeLayer> ToLayers(object layers)
+        // A row is [thickness, material_name, angle_deg]; the material is stored in the model's own spelling. On a
+        // replace the replaced section is given, whose layers may hold a material a rename or a remove took away
+        private List<CompositeLayer> ToLayers(object layers, CompositeShellSection replacedSection)
         {
             List<object[]> rows = ToRows(layers, "layers");
             if (rows.Count == 0) throw new PythonAPIException("The argument 'layers' must contain at least one layer.");
@@ -374,7 +376,10 @@ namespace APIs.Python.Model
                 string materialName = rows[i][1] as string;
                 if (materialName == null)
                     throw new PythonAPIException("The material of '" + argumentName + "' must be a material name.");
-                CompositeLayer layer = new CompositeLayer(_service.GetStoredMaterialName(materialName, argumentName), 0, 0);
+                string storedMaterialName = _service.GetKeptMissingLayerMaterialName(replacedSection, materialName);
+                if (storedMaterialName == null)
+                    storedMaterialName = _service.GetStoredMaterialName(materialName, argumentName);
+                CompositeLayer layer = new CompositeLayer(storedMaterialName, 0, 0);
                 PythonModelArgumentCheck.SetEquation(layer.Thickness,
                                                      PythonValueConverter.ToEquationString(rows[i][0], argumentName),
                                                      argumentName);

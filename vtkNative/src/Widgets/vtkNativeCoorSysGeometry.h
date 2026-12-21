@@ -48,6 +48,7 @@ namespace vtkn
         std::array<double, 2> GetConeBaseCenter(int endId) const;
         std::array<double, 2> GetEndTargetPosition(int endId) const;
         std::array<double, 2> GetLabelPosition(int axisId, const int labelSize[2]) const;
+        double GetDisplayDistance(const double position[2]) const;
 
         void SetShaftLength(double shaftLength);
         // A null color restores the per axis colors

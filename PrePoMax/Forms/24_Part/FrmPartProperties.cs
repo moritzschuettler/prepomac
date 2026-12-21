@@ -22,6 +22,7 @@ namespace PrePoMax.Forms
         // Variables                                                                                                                
         private HashSet<string> _partNames;
         private string _partToEditName;
+        private string _shellPartOfSubPartName;
         private ViewPartProperties _viewPartProperties;
         private ViewGeometryModelResults _currentView;
         private Controller _controller;
@@ -100,7 +101,10 @@ namespace PrePoMax.Forms
                 // Replace
                 if (_propertyItemChanged)
                 {
-                    if (_currentView == ViewGeometryModelResults.Geometry)
+                    if (_currentView == ViewGeometryModelResults.Geometry && _shellPartOfSubPartName != null)
+                        _controller.ReplaceShellSubPartPropertiesCommand(_shellPartOfSubPartName, _partToEditName,
+                                                                         PartProperties);
+                    else if (_currentView == ViewGeometryModelResults.Geometry)
                         _controller.ReplaceGeometryPartPropertiesCommand(_partToEditName, PartProperties);
                     else if (_currentView == ViewGeometryModelResults.Model)
                         _controller.ReplaceModelPartPropertiesCommand(_partToEditName, PartProperties);
@@ -120,6 +124,7 @@ namespace PrePoMax.Forms
             _propertyItemChanged = false;
             _partNames.Clear();
             _partToEditName = null;
+            _shellPartOfSubPartName = null;
             _viewPartProperties = null;
             //
             if (_currentView == ViewGeometryModelResults.Geometry || _currentView == ViewGeometryModelResults.Model)
@@ -140,8 +145,18 @@ namespace PrePoMax.Forms
             }
             else
             {
-                if (_currentView == ViewGeometryModelResults.Geometry)
+                if (_currentView == ViewGeometryModelResults.Geometry && _controller.GetGeometryPart(_partToEditName) == null)
+                {
+                    // A sub part of a shell part is edited by its name and its color
+                    PartProperties = _controller.GetShellSubPartProperties(_partToEditName, out _shellPartOfSubPartName);
+                    _viewPartProperties.HideNumberOfVertices();
+                }
+                else if (_currentView == ViewGeometryModelResults.Geometry)
+                {
                     PartProperties = _controller.GetGeometryPart(_partToEditName).GetProperties();   // to clone
+                    // The sub parts of a shell part hold the colors, as the sub parts of a compound part do
+                    if (_controller.IsShellPartWithSubParts(_partToEditName)) _viewPartProperties.HideColor();
+                }
                 else if (_currentView == ViewGeometryModelResults.Model)
                     PartProperties = _controller.GetModelPart(_partToEditName).GetProperties();    // to clone
                 else if (_currentView == ViewGeometryModelResults.Results)

@@ -82,9 +82,7 @@ namespace CaeMesh
         public override int[] GetVtkNodeIds()
         {
             // return a copy -> ToArray
-            return new int[] { NodeIds[0], NodeIds[2], NodeIds[1], NodeIds[3], NodeIds[5], NodeIds[4],
-                               NodeIds[8], NodeIds[7], NodeIds[6], NodeIds[11], NodeIds[10], NodeIds[9],
-                               NodeIds[12], NodeIds[14], NodeIds[13]};
+            return NodeIds.ToArray();
         }
         public override int[] GetGmshNodeIds()
         {

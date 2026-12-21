@@ -133,8 +133,8 @@ namespace PrePoMax.Python
             ResolveForm().InvokeIfRequired(() =>
             {
                 SettingsContainer settings = _controller.Settings;
-                settings.Legend.ColorSpectrum.MinMaxType = vtkControl.vtkColorSpectrumMinMaxType.Manual;
-                settings.Legend.ColorSpectrum.SetUserMinMax(minValue, maxValue);
+                settings.Post.ColorSpectrum.MinMaxType = vtkControl.vtkColorSpectrumMinMaxType.Manual;
+                settings.Post.ColorSpectrum.SetUserMinMax(minValue, maxValue);
                 _controller.Settings = settings;
             });
         }
@@ -144,7 +144,7 @@ namespace PrePoMax.Python
             ResolveForm().InvokeIfRequired(() =>
             {
                 SettingsContainer settings = _controller.Settings;
-                settings.Legend.ColorSpectrum.MinMaxType = vtkControl.vtkColorSpectrumMinMaxType.Automatic;
+                settings.Post.ColorSpectrum.MinMaxType = vtkControl.vtkColorSpectrumMinMaxType.Automatic;
                 _controller.Settings = settings;
             });
         }

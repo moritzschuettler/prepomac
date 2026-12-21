@@ -96,53 +96,6 @@ namespace PrePoMax.Settings
             get { return _graphicsSettings.BottomColor; }
             set { _graphicsSettings.BottomColor = value; }
         }
-        // Widgets                                                                                  
-        [CategoryAttribute("Widgets")]
-        [OrderedDisplayName(0, 10, "Coordinate system visibility")]
-        [DescriptionAttribute("Turn coordinate system on or off.")]
-        //
-        public bool CoorSysVisibility
-        {
-            get { return _graphicsSettings.CoorSysVisibility; }
-            set { _graphicsSettings.CoorSysVisibility = value; }
-        }
-        [CategoryAttribute("Widgets")]
-        [OrderedDisplayName(1, 10, "Scale widget visibility")]
-        [DescriptionAttribute("Turn scale widget on or off.")]
-        public bool ScaleWidgetVisibility
-        {
-            get { return _graphicsSettings.ScaleWidgetVisibility; }
-            set { _graphicsSettings.ScaleWidgetVisibility = value; }
-        }
-        //
-        [CategoryAttribute("Widgets")]
-        [OrderedDisplayName(2, 10, "Widget highlighting")]
-        [DescriptionAttribute("Highlight viewport widgets and their interactive parts when the mouse pointer is over them.")]
-        public bool WidgetHighlightEnabled
-        {
-            get { return _graphicsSettings.WidgetHighlightEnabled; }
-            set { _graphicsSettings.WidgetHighlightEnabled = value; }
-        }
-        //
-        [CategoryAttribute("Widgets")]
-        [OrderedDisplayName(3, 10, "Font family")]
-        [DescriptionAttribute("Select the font family of the viewport text: widgets, annotations, legends and " +
-                              "captions.")]
-        public string TextFontFamily
-        {
-            get { return _graphicsSettings.TextFontFamily; }
-            set { _graphicsSettings.TextFontFamily = value; }
-        }
-        //
-        [CategoryAttribute("Widgets")]
-        [OrderedDisplayName(4, 10, "Font size")]
-        [DescriptionAttribute("Select the font size of the viewport text in pixels (8 ... 48): widgets, annotations, " +
-                              "legends and captions.")]
-        public int TextFontSize
-        {
-            get { return _graphicsSettings.TextFontSize; }
-            set { _graphicsSettings.TextFontSize = value; }
-        }
         // Lighting                                                                                 
         [CategoryAttribute("Lighting")]
         [OrderedDisplayName(0, 10, "Ambient component")]
@@ -210,45 +163,6 @@ namespace PrePoMax.Settings
             get { return _graphicsSettings.LineSmoothing; }
             set { _graphicsSettings.LineSmoothing = value; }
         }
-        // Geometry                                                                                 
-        [CategoryAttribute("Geometry")]
-        [OrderedDisplayName(0, 10, "Linear CAD deflection type")]
-        [DescriptionAttribute("This parameter determines if the linear CAD deflection is relative or absolute.")]
-        public bool LinearDeflectionRelative
-        {
-            get { return _graphicsSettings.LinearDeflectionRelative; }
-            set { _graphicsSettings.LinearDeflectionRelative = value; UpdateVisibilities(); }
-        }
-        //
-        [CategoryAttribute("Geometry")]
-        [OrderedDisplayName(1, 10, "Linear CAD deflection")]
-        [DescriptionAttribute("This parameter limits the distance between a curve and its tessellation.")]
-        [TypeConverter(typeof(StringDoubleConverter))]
-        public double LinearDeflection
-        {
-            get { return _graphicsSettings.LinearDeflection; }
-            set { _graphicsSettings.LinearDeflection = value; }
-        }
-        //
-        [CategoryAttribute("Geometry")]
-        [OrderedDisplayName(2, 10, "Linear CAD deflection")]
-        [DescriptionAttribute("This parameter limits the distance between a curve and its tessellation.")]
-        [TypeConverter(typeof(StringLengthConverter))]
-        public double LinearDeflectionInUnits
-        {
-            get { return _graphicsSettings.LinearDeflection; }
-            set { _graphicsSettings.LinearDeflection = value; }
-        }
-        //
-        [CategoryAttribute("Geometry")]
-        [OrderedDisplayName(3, 10, "Angular CAD deflection")]
-        [DescriptionAttribute("This parameter limits the angle between subsequent segments in a polyline.")]
-        [TypeConverter(typeof(StringAngleDegConverter))]
-        public double AngularDeflectionDeg
-        {
-            get { return _graphicsSettings.AngularDeflectionDeg; }
-            set { _graphicsSettings.AngularDeflectionDeg = value; }
-        }
 
 
         // Constructors                                                                               
@@ -259,17 +173,9 @@ namespace PrePoMax.Settings
             //
             BackgroundType = _graphicsSettings.BackgroundType;  // add this also to Reset()
             // Now lets display On/Off instead of True/False
-            _dctd.RenameBooleanPropertyToOnOff(nameof(CoorSysVisibility));
-            _dctd.RenameBooleanPropertyToOnOff(nameof(ScaleWidgetVisibility));
-            _dctd.RenameBooleanPropertyToOnOff(nameof(WidgetHighlightEnabled));
             _dctd.RenameBooleanPropertyToOnOff(nameof(AmbientOcclusion));
             _dctd.RenameBooleanPropertyToOnOff(nameof(PointSmoothing));
             _dctd.RenameBooleanPropertyToOnOff(nameof(LineSmoothing));
-            _dctd.RenameBooleanProperty(nameof(LinearDeflectionRelative), "Relative", "Absolute");
-            //
-            List<string> familyNames = new List<string>(vtkControl.Native.VtkNativeViewFont.GetFamilyNames());
-            if (!familyNames.Contains(TextFontFamily)) familyNames.Insert(0, TextFontFamily);
-            _dctd.PopulateProperty(nameof(TextFontFamily), familyNames.ToArray());
             //
             UpdateVisibilities();
         }
@@ -291,10 +197,6 @@ namespace PrePoMax.Settings
         }
         public void UpdateVisibilities()
         {
-            bool visible = _graphicsSettings.LinearDeflectionRelative;
-            _dctd.GetProperty(nameof(LinearDeflection)).SetIsBrowsable(visible);
-            _dctd.GetProperty(nameof(LinearDeflectionInUnits)).SetIsBrowsable(!visible);
-            //
             bool ambientOcclusion = _graphicsSettings.AmbientOcclusion;
             _dctd.GetProperty(nameof(AmbientOcclusionRadius)).SetIsBrowsable(ambientOcclusion);
             _dctd.GetProperty(nameof(AmbientOcclusionKernelSize)).SetIsBrowsable(ambientOcclusion);

@@ -3,10 +3,16 @@
 #
 #Checks the submapped faces with round holes and with edges that turn twice. A hole whose loop is a circle - one
 #closed edge, two half circles or four quarters, every vertex tangent and the edges of the same length - is round: in
-#the lattice it is a square of a quarter of its elements on each side, so it carries a multiple of four elements, as
-#many on each of its edges, and SubmapHolePlacement starts it at the node nearest 45 degrees about its centre in the
+#the lattice a loop of several equal edges has four equal sides, equal counts per edge and a multiple of four
+#intervals in total. A single closed edge pinned to 4k+2 uses alternating k and k+1 sides. In both cases
+#SubmapHolePlacement selects the corner nodes closest to the diagonals about the centre of the hole in the
 #lattice. An edge that turns by about 180 degrees, a half circle, turns twice: three logical edges of a quarter, a
-#half and a quarter of its elements, so it carries a multiple of four.
+#half and a quarter of its elements, so it carries a multiple of four. A round hole with room beside it - one and a
+#half lengths of its elements to the nearest other loop - is meshed with rings of quads around it
+#(GmshSubmapMesher.MinRingRoom): every node of the hole is a node of two quads, and the corners of its square, inner
+#nodes of five quads, lie on the outer side of the rings, two where the room allows each a third of the length of its
+#elements (GmshSubmapMesher.MinRingHeightShare), so that no quad at the hole has a node of five. So is a slot, a hole
+#whose loop has no corner (GmshSubmapMesher.IsSmoothLoop).
 #
 #  - submap_round.brep: plane faces side by side, one part each - a rectangle 60 x 40 with a centred round hole of
 #    r 10 as one closed edge, the same hole of two half circles whose vertices lie on the axis of the plate, of two half
@@ -18,12 +24,13 @@
 #    a rectangle with a round hole of r 13 that leaves walls of 7 mm, and a disc of two half circles.
 #    At the element size 5 every face but the discs, the annulus and the elliptic hole is detected with its round holes
 #    and its edges that turn twice, and every one but the slot-shaped plate is meshed as quadrilaterals only with four
-#    quads around every inner node, no folded quad, a worst scaled Jacobian of 0.2 at least and as many quads as
-#    recorded. The slot-shaped plate, a face with no corner, is a lens face as well; its submapped grid has a worst
-#    corner of 0.383 and its lens grid a better one, so it is a lens grid on its own counts (four inner nodes of three
-#    quads, 0.5 at least, as many quads as recorded, no message). Every round hole carries a
-#    multiple of four elements, as many on each edge, and its four corner nodes, the boundary nodes of three quads,
-#    lie within half a node spacing of the 45 degree directions about its centre. The two half circles turned by 30
+#    quads around every inner node but the four corners of every ring, no folded quad, a worst scaled Jacobian of 0.2
+#    at least, as many quads as recorded and a ring around the round holes recorded. The slot-shaped plate, a face with no corner, is a lens face as well; its submapped grid, laid inside
+#    a ring of quads along its outline, has a worst corner of 0.82, better than its lens grid, so it is that grid (four
+#    inner nodes of three quads at the corners of the ring, 0.5 at least, as many quads as recorded, no message; a lens
+#    grid of 60 quads before the ring). Every round hole carries a
+#    multiple of four elements, as many on each edge, and its four corner nodes, the boundary nodes of three quads or
+#    with a ring the inner nodes of five, lie within half a node spacing of the 45 degree directions about its centre. The two half circles turned by 30
 #    degrees give the mesh of the two on the axis, up to the spacing of the nodes. The discs, the annulus and the
 #    elliptic hole are not detected: a round outer loop is left free, and an ellipse is not round. The disc of one
 #    closed edge and the disc of two half circles, faces with no corner, are meshed as lens faces
@@ -36,14 +43,17 @@
 #    message.
 #  - The round hole that leaves walls of 7 mm at the element size 10 keeps a cell between it and the border.
 #    The centred round-hole plate keeps its baseline nodes and elements.
-#  - Pinned counts: 10 elements on the closed edge of the round hole and on a half circle of the slot are not a
-#    multiple of four and leave the face free with a message naming the edge; 6 elements on one half circle of the
+#  - A round hole takes a multiple of eight elements where nothing else asks otherwise, so that a node lies at every
+#    corner of its square: the off-centre hole carries 16, not 12, and each bolt hole 8.
+#  - Pinned counts: 10 or 14 intervals on the closed bore preserve the entire plate boundary. An odd bore or
+#    10 intervals on a slot half circle leaves the face free; 6 elements on one half circle of the
 #    round hole are carried to the other, 3 on a quarter to the other three.
 #  - A full-quad recombination meshes the round hole and the slot submapped, and second order elements keep the round
 #    hole submapped.
 #  - submap_round_sweep.brep: a plate with a round hole, an L bracket with a bolt hole, a plate with a slot, a plate
 #    with four bolt holes and a block with a round and a square hole, extruded by 30 mm and swept: hexahedra only, the
-#    source a grid with four quads around every inner node, the hexahedra a multiple of its quads.
+#    source a grid with four quads around every inner node but the corners of its rings, the hexahedra a multiple of
+#    its quads.
 #  The models were made by gmsh's OCC kernel through GmshCommon: plane surfaces of lines and circle arcs in z = 0 with
 #  their holes as further curve loops, a closed circle by revolving a point and the ellipse a rational B-spline of one
 #  closed edge, the solids extruded by 30 mm.
@@ -77,8 +87,9 @@ SHELLS = ["round hole", "two halves", "turned halves", "four quarters", "off-cen
           "disc", "annulus", "elliptic hole", "coarse border", "disc of halves"]
 FREE = []
 LENSES = ["disc", "disc of halves"]
-# The faces detected as submapped that are lens faces as well and whose lens grid is the better one, by their quads
-SUBMAPPED_LENSES = {"slot plate": 60}
+# The faces detected as submapped that are lens faces as well, by their quads: the slot plate a grid inside a ring
+# along its outline, better than its lens grid (60 quads before the ring)
+SUBMAPPED_LENSES = {"slot plate": 112}
 # The faces no lattice can take that are meshed as rings (Test_Model_Meshing_Ring), by their quads
 RINGS = {"annulus": 78, "elliptic hole": 240}
 SOLIDS = ["plate round", "L bracket", "plate slot", "plate four holes", "round and square"]
@@ -90,15 +101,24 @@ ROUND_HOLES = {"round hole": [(30, 20, 10)], "two halves": [(30, 20, 10)], "turn
                "sheared round": [(30 + SHEAR * 20, 20, 8)], "coarse border": [(30, 20, 13)]}
 # By shape: the number of holes, the number of round ones, the turns of the edges that turn twice, and the quads at the
 # element size 5 (10 for the coarse border)
-EXPECTED = {"round hole": (1, 1, [], 80), "two halves": (1, 1, [], 80), "turned halves": (1, 1, [], 80),
-            "four quarters": (1, 1, [], 80), "off-centre round": (1, 1, [], 87), "four bolt holes": (4, 4, [], 156),
-            "L with round hole": (1, 1, [], 72), "slot along": (1, 0, [-2, -2], 118),
-            "slot across": (1, 0, [-2, -2], 148),
-            "round and rectangle": (2, 1, [], 148), "sheared round": (1, 1, [], 99), "coarse border": (1, 1, [], 32)}
+# (96, 96, 96, 96, 96, 208, 140, 164, 164 and 108 with one ring around every hole)
+EXPECTED = {"round hole": (1, 1, [], 112), "two halves": (1, 1, [], 112), "turned halves": (1, 1, [], 112),
+            "four quarters": (1, 1, [], 112), "off-centre round": (1, 1, [], 112), "four bolt holes": (4, 4, [], 256),
+            "L with round hole": (1, 1, [], 72), "slot along": (1, 0, [-2, -2], 162),
+            "slot across": (1, 0, [-2, -2], 180),
+            "round and rectangle": (2, 1, [], 176), "sheared round": (1, 1, [], 124), "coarse border": (1, 1, [], 32)}
 # The hexahedra of the swept solids at the element size 5; the plate with the slot on the counts of a sweep mirrored
-# across its three planes (588 before)
-EXPECTED_HEXAHEDRA = {"plate round": 480, "L bracket": 480, "plate slot": 644, "plate four holes": 936,
-                      "round and square": 888}
+# across its three planes (588 before), and 1064 with two rings of quads around the slot (854 with one, 644 before);
+# 576, 612, 1152 and 984 for the others with one ring around every hole
+# The round holes with a ring of quads around them, by shape and by swept solid: every one but the hole of the L,
+# which lies 5 mm from the border with elements of 3.9 mm around it, and the one of the coarse border
+RINGED = {"round hole": 1, "two halves": 1, "turned halves": 1, "four quarters": 1, "off-centre round": 1,
+          "four bolt holes": 4, "round and rectangle": 1, "sheared round": 1}
+SOURCE_RINGS = {"plate round": 1, "L bracket": 1, "plate four holes": 4, "round and square": 1, "plate slot": 1}
+# The slot holes with a ring of quads around them (118 and 148 quads without, and 112 under the full-quad recombination)
+SLOT_RINGS = {"slot along": 1, "slot across": 1}
+EXPECTED_HEXAHEDRA = {"plate round": 672, "L bracket": 708, "plate slot": 1064, "plate four holes": 1536,
+                      "round and square": 1080}
 
 
 def check(condition, message):
@@ -292,12 +312,16 @@ def plot(name, title, elements, uv, marks=()):
     bitmap.Dispose()
 
 
-def check_submapped(face, name):
-    """Quadrilaterals only, four quads around every inner node, and no quad corner below the floor or folded."""
+def check_submapped(face, name, rings=0):
+    """Quadrilaterals only, four quads around every inner node but the four of five quads at the corners of the ring
+    around each round hole that has one, and no quad corner below the floor or folded."""
     kinds = face.kinds()
     check(list(kinds.keys()) == ["quadrilateral"], name + " must be quadrilaterals only: " + str(kinds))
     irregular = irregular_inner_nodes(face.elements)
-    check(len(irregular) == 0, name + " has " + str(len(irregular)) + " inner nodes without four quads")
+    valence = valences(face.elements)
+    check(len(irregular) == 4 * rings and all(valence[node] == 5 for node in irregular),
+          name + " has " + str(len(irregular)) + " inner nodes without four quads, of " +
+          str(sorted(valence[node] for node in irregular)) + " quads, instead of " + str(4 * rings) + " of five")
     quality = min_scaled_jacobian(face.elements, face.uv)
     check(quality is not None and quality >= 0.2, name + " has a quad corner of the scaled Jacobian " + str(quality))
     return quality
@@ -325,24 +349,35 @@ def describe(face):
 
 
 def round_hole_corners(face, centre, radius):
-    """The nodes on a round hole, by their angles about its centre, and its corner nodes, those of three quads."""
+    """The nodes on a round hole, its corner nodes, the angles of both about its centre, and whether a ring of quads
+    lies around it. Without a ring the corners are the nodes of the hole of three quads; with one every node of the
+    hole is a node of two quads, and the corners are the inner nodes of five quads within four rings of the hole."""
     valence = valences(face.elements)
-    on_hole = [node for node in valence if abs(math.hypot(face.xyz[node][0] - centre[0],
-                                                          face.xyz[node][1] - centre[1]) - radius) < 1E-3 * radius]
-    corners = [node for node in on_hole if valence[node] == 3]
+
+    def distance(node):
+        return math.hypot(face.xyz[node][0] - centre[0], face.xyz[node][1] - centre[1])
+
+    on_hole = [node for node in valence if abs(distance(node) - radius) < 1E-3 * radius]
+    ringed = len(on_hole) > 0 and all(valence[node] == 2 for node in on_hole)
+    if ringed:
+        reach = radius + 4 * 2 * math.pi * radius / len(on_hole)
+        corners = [node for node in irregular_inner_nodes(face.elements) if valence[node] == 5 and
+                   distance(node) < reach]
+    else:
+        corners = [node for node in on_hole if valence[node] == 3]
     angles = dict((node, math.degrees(math.atan2(face.xyz[node][1] - centre[1], face.xyz[node][0] - centre[0])))
-                  for node in on_hole)
-    return on_hole, corners, angles
+                  for node in on_hole + corners)
+    return on_hole, corners, angles, ringed
 
 
 def check_round_holes(name, part, face):
     """Every round hole: a multiple of four nodes on it, and four corner nodes within half a node spacing of the 45
-    degree directions. Returns the corner nodes and their angles."""
+    degree directions. Returns the corner nodes, and the nodes, the corner angles and the ring of every hole."""
     dx = offset(part)
     marks = []
     found = []
     for cx, cy, r in ROUND_HOLES.get(name, []):
-        on_hole, corners, angles = round_hole_corners(face, (cx + dx, cy), r)
+        on_hole, corners, angles, ringed = round_hole_corners(face, (cx + dx, cy), r)
         n = len(on_hole)
         check(n > 0 and n % 4 == 0,
               "a round hole of the " + name + " carries " + str(n) + " nodes, not a multiple of 4")
@@ -353,8 +388,13 @@ def check_round_holes(name, part, face):
               " corners off by " + str([round(d, 2) for d in deviations]) + " degrees, the spacing " +
               str(round(spacing, 2)))
         marks.extend(corners)
-        found.append((n, sorted(round(angles[c], 1) for c in corners)))
+        found.append((n, sorted(round(angles[c], 1) for c in corners), ringed))
     return marks, found
+
+
+def number_of_rings(name, part, face):
+    dx = offset(part)
+    return sum(1 for cx, cy, r in ROUND_HOLES.get(name, []) if round_hole_corners(face, (cx + dx, cy), r)[3])
 
 
 def check_shells(parts):
@@ -423,7 +463,10 @@ def check_shells(parts):
         messages = submapping_messages(part.name)
         print(name + ": holes", holes, "round", round_holes, "double turns", turns, "elements", face.kinds(),
               "messages", messages)
-        quality = check_submapped(face, "the " + name)
+        rings = number_of_rings(name, part, face)
+        check(rings == RINGED.get(name, 0), "the " + name + " has a ring around " + str(rings) + " of its round " +
+              "holes instead of " + str(RINGED.get(name, 0)))
+        quality = check_submapped(face, "the " + name, rings + SLOT_RINGS.get(name, 0))
         check(len(messages) == 0, "the submapped " + name + " wrote: " + str(messages))
         marks, found = check_round_holes(name, part, face)
         print("   quads", len(face.elements), "worst scaled Jacobian", round(quality, 3), "round holes (nodes, corner "
@@ -484,13 +527,35 @@ def check_pins(parts):
     part = parts["round hole"]
     edges = edges_by_length(part)[round(2 * math.pi * 10, 3)]
     check(len(edges) == 1, "the round hole has not one closed edge: " + str(edges))
-    mesh(part, pins=[(edges[0][0], 10)])
-    face = FaceMesh(part.name)
+    for count, quads in [(10, 100), (14, 112)]:
+        mesh(part, pins=[(edges[0][0], count)])
+        face = FaceMesh(part.name)
+        messages = submapping_messages(part.name)
+        quality = check_submapped(face, "round bore with " + str(count) + " intervals", 1)
+        outer = {(x, y) for x in range(0, 61, 5) for y in (0, 40)} | {(x, y) for x in (0, 60) for y in range(0, 41, 5)}
+        bore = {(round(30 + 10 * math.cos(2 * math.pi * i / count), 6),
+                 round(20 + 10 * math.sin(2 * math.pi * i / count), 6)) for i in range(count)}
+        actual = {tuple(round(c, 6) for c in face.uv[n]) for n in boundary_nodes(face.elements)}
+        check(actual == outer | bore and len(face.elements) == quads and not messages,
+              "the round bore changed the plate boundary or topology: " + str(messages))
+        print("round bore", count, "quads", quads, "minimum scaled Jacobian", quality)
+    # The 3 x 2 lattice hole needs one cell of material on every side, so its smallest outer grid is 5 x 4.
+    plate_edges = edges_by_length(part)
+    for nx, ny in [(5, 4), (4, 5)]:
+        pins = [(edge, nx) for edge, _ in plate_edges[60]] + [(edge, ny) for edge, _ in plate_edges[40]]
+        mesh(part, pins=pins + [(edges[0][0], 10)])
+        face = FaceMesh(part.name)
+        messages = submapping_messages(part.name)
+        if nx == 5:
+            check_submapped(face, "bore with one cell on every side", 1)
+            check(len(face.elements) == 24 and not messages, "the tight 5 x 4 bore was refused: " + str(messages))
+        else:
+            check(is_free(face) and any("no room for the hole" in line for line in messages),
+                  "the 4 x 5 bore must fall back at the width check: " + str(messages))
+    mesh(part, pins=[(edges[0][0], 11)])
     messages = submapping_messages(part.name)
-    print("round hole with 10 elements on its edge:", face.kinds(), messages)
-    check(is_free(face) and len(messages) == 1 and "round hole of Edge" in messages[0] and
-          "not a multiple of four" in messages[0], "10 elements on the round hole must leave it free with a message: " +
-          str(messages))
+    check(any("round hole of Edge" in line and "is meshed free" in line for line in messages),
+          "odd bore count fallback: " + str(messages))
     # 10 elements on a half circle of the slot
     part = parts["slot along"]
     edges = edges_by_length(part)[round(math.pi * 6, 3)]
@@ -509,7 +574,7 @@ def check_pins(parts):
     mesh(part, pins=[(edges[0][0], 6)])
     face = FaceMesh(part.name)
     counts = [edge_nodes(g) - 1 for _, g in edges]
-    quality = check_submapped(face, "the round hole of two halves with 6 elements on one")
+    quality = check_submapped(face, "the round hole of two halves with 6 elements on one", 1)
     check(counts == [6, 6] and len(submapping_messages(part.name)) == 0,
           "6 elements on a half circle are not carried to the other: " + str(counts))
     print("two halves with 6 elements on one: the other carries", counts[1], "quads", len(face.elements),
@@ -523,7 +588,7 @@ def check_pins(parts):
     mesh(part, pins=[(edges[0][0], 3)])
     face = FaceMesh(part.name)
     counts = [edge_nodes(g) - 1 for _, g in edges]
-    check_submapped(face, "the round hole of four quarters with 3 elements on one")
+    check_submapped(face, "the round hole of four quarters with 3 elements on one", 1)
     check(counts == [3, 3, 3, 3] and len(submapping_messages(part.name)) == 0,
           "3 elements on a quarter are not carried to the others: " + str(counts))
     print("four quarters with 3 elements on one: the others carry", counts[1:], "quads", len(face.elements))
@@ -536,7 +601,8 @@ def check_variants(parts):
         face = FaceMesh(part.name)
         messages = submapping_messages(part.name)
         print(name + " with the full-quad recombination:", face.kinds(), messages)
-        quality = check_submapped(face, "the " + name + " with the full-quad recombination")
+        quality = check_submapped(face, "the " + name + " with the full-quad recombination",
+                                  number_of_rings(name, part, face) + SLOT_RINGS.get(name, 0))
         check(len(messages) == 0, "the full-quad " + name + " wrote: " + str(messages))
         check_round_holes(name, part, face)
         print("   submapped, worst scaled Jacobian", round(quality, 3))
@@ -547,7 +613,7 @@ def check_variants(parts):
     face = FaceMesh(part.name)
     check(all(count == 8 for count in face.node_counts), "the second order round hole has elements of other than 8 " +
           "nodes: " + str(set(face.node_counts)))
-    check_submapped(face, "the second order round hole")
+    check_submapped(face, "the second order round hole", 1)
     print("round hole: second order submapped,", len(face.elements), "quads of 8 nodes")
 
 
@@ -599,17 +665,25 @@ def check_sweeps():
     pmx.import_file(os.path.join(MODELS, "submap_round_sweep.brep"))
     parts = parts_by_x(SOLIDS, known)
     items = pmx.model.mesh.setup_items
-    for name in SOLIDS:
+    for name, pin in [(name, None) for name in SOLIDS] + [("plate round", 10), ("plate round", 14)]:
         part = parts[name]
         selection = pmx.create.selection_by_ids('geometry', 'parts', 'parts', [part.id])
         items.add_meshing_parameters("PyTest_Round_Size", selection, relative_size=False, max_size=MAX_SIZE,
                                      min_size=MAX_SIZE / 10)
         items.add_sweep_mesh("PyTest_Round_Sweep", pmx.create.selection_by_ids('geometry', 'geometry', 'parts',
                                                                                [part.id]))
+        names = ["PyTest_Round_Sweep", "PyTest_Round_Size"]
+        if pin:
+            rims = edges_by_length(part)[round(2 * math.pi * 10, 3)]
+            for edge_id, geometry_id in rims:
+                item = "PyTest_Round_Pin_" + str(edge_id)
+                items.add_local_mesh_size(item, pmx.create.selection_by_ids('geometry', 'geometry', 'edges',
+                                                                           {part.id: [edge_id]}), number_of_elements=pin)
+                names.append(item)
         try:
             report = pmx.model.mesh.generate(part.name)
         finally:
-            items.remove(["PyTest_Round_Sweep", "PyTest_Round_Size"])
+            items.remove(names)
         check(report[part.name] == "", "sweeping the " + name + " reported: " + report[part.name])
         mesh_ = SweptMesh(part.name)
         kinds = mesh_.kinds()
@@ -620,12 +694,21 @@ def check_sweeps():
               "the swept " + name + " must be hexahedra only: " + str(kinds) + " " + str(messages))
         uv = dict((node, (mesh_.xyz[node][0], mesh_.xyz[node][1])) for quad in source for node in quad)
         irregular = irregular_inner_nodes(source)
+        valence = valences(source)
         quality = min_scaled_jacobian(source, uv)
-        check(len(irregular) == 0 and quality >= 0.2, "the source of the swept " + name + " has " +
-              str(len(irregular)) + " inner nodes without four quads and a worst scaled Jacobian of " + str(quality))
+        check(len(irregular) == 4 * SOURCE_RINGS.get(name, 0) and all(valence[node] == 5 for node in irregular) and
+              quality >= 0.2, "the source of the swept " + name + " has " + str(len(irregular)) + " inner nodes " +
+              "without four quads instead of " + str(4 * SOURCE_RINGS.get(name, 0)) + " of five, and a worst scaled " +
+              "Jacobian of " + str(quality))
         check(len(source) > 0 and len(mesh_.elements) % len(source) == 0,
               "the hexahedra of the " + name + " are not a multiple of its " + str(len(source)) + " source quads")
-        if name in EXPECTED_HEXAHEDRA:
+        if pin:
+            # Each quadratic rim has one corner and one midside node per pinned interval.
+            check(set(mesh_.node_counts) == {20} and len(rims) == 2 and all(edge_nodes(g) == 2 * pin for _, g in rims),
+                  "the sweep changed a pinned bore")
+            check(len(source) == {10: 100, 14: 112}[pin] and len(mesh_.elements) == 6 * len(source),
+                  "the sweep lost a layer of the pinned bore")
+        elif name in EXPECTED_HEXAHEDRA:
             check(len(mesh_.elements) == EXPECTED_HEXAHEDRA[name], "the swept " + name + " has " +
                   str(len(mesh_.elements)) + " hexahedra instead of " + str(EXPECTED_HEXAHEDRA[name]))
         print("   hexahedra", len(mesh_.elements), "source", len(source), "quads x",
@@ -642,7 +725,8 @@ def main():
     nodes = sorted(tuple(float(c).hex() for c in p) for p in face.xyz.values())
     connectivity = sorted(tuple(sorted(tuple(face.xyz[n]) for n in e)) for e in face.elements)
     fingerprint = hashlib.sha256(repr((nodes, connectivity)).encode("ascii")).hexdigest()
-    check(fingerprint == "21806edb526e9b312e4772d85c37a290c92cd960a4bc67d64350d060a4fba858",
+    print("round hole: fingerprint", fingerprint)
+    check(fingerprint == "72cec81dbb1c955c35af555552847018da2bb482d0b46b5476f6ce0e77adc5d0",
           "the submapped plate with a round hole changed from its baseline mesh")
     check_turned(parts, faces)
     check_coarse_border(parts["coarse border"], faces["coarse border"])

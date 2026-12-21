@@ -26,8 +26,9 @@
 #    tangent lines) and the half disc of r 20 with one corner rounded by r 5 -, and the cap of the sphere of r 20 cut
 #    off by a plane 6 from its rim, bounded by one closed circle away from the seam and the poles of the sphere.
 #  - Detection: every shape is one lens face of its number of corners; the tombstones, the lens of 120, the small half
-#    disc, moon 8, the kinked half disc, the disc of four arcs, the ellipses, the egg, the stadiums, the rounded square
-#    and the half disc with one fillet are submapped faces as well.
+#    disc, the kinked half disc, the stadiums and the rounded square are submapped faces as well. Moon 8, the disc of
+#    four arcs, the ellipses, the egg and the half disc with one fillet were too until a submapped grid had to be even
+#    (SubmapFaceDetector.IsGridEven); theirs are not.
 #  - At the element sizes 5 and 3.5 under Simple, QuadDominant, None and SimpleFullQuad every shape is meshed without a
 #    message: quads only, two triangles per quad of Simple under None; no fold, a worst scaled Jacobian of 0.2 at least
 #    measured in space against the normals of the mesh, and the inner nodes of three quads of its kind (2 with two
@@ -35,8 +36,8 @@
 #    boundary even. The thin crescent (moon 14), whose grid folded and was meshed free with the lens message before the
 #    equal counts, is a lens grid. The lens of 120, moon 8, the disc of four arcs, the ellipses and the egg have no
 #    straight edge and are lens faces only, on their own counts (the disc of four arcs: 76 quads at size 5, not the 292
-#    it took on the counts of the submapping). The half disc with one fillet is a submapped face its counts cannot
-#    balance; it is balanced as a lens face instead, without a submapping message.
+#    it took on the counts of the submapping). The half disc with one fillet, a lens face only as well, is meshed
+#    without a submapping message.
 #  - Submapped or lens: no submapped grid of a submapped shape here reaches a worst corner of 0.5 (the tombstone
 #    20 x 60, the stadium 80 x 20 and the small half disc kept one of 0.383 at size 5, the stadium 45 x 30 and the
 #    rounded square 0.259), and its lens grid is better, so every shape is a lens grid on its own counts. The
@@ -60,6 +61,8 @@
 #  and the sphere intersected with a box (generator Models/Generators/Make_Lens_Planar.py).
 #  With the environment variable PMX_LENS_PLOT_DIR set, the meshes are written into that folder as PNG images, the
 #  inner nodes without four quads marked red.
+#  The shapes are meshed with the corner range of 45 to 135 degrees they were drawn for: at the default of 30 to 150
+#  the apex of 150 degrees of the obtuse triangle is a corner, and the face is a three-sided grid rather than a lens.
 #
 #  PrePoMax.com -f lens_planar.brep -u MM_TON_S_C --script Test_Model_Meshing_Lens_Planar.py -g No -x Yes -w <dir>
 #
@@ -95,8 +98,7 @@ ONE_CORNER = ["teardrop 30", "teardrop 60", "teardrop 90", "teardrop 120", "half
 # The inner nodes of three quads of a lens grid by its number of corners
 IRREGULAR = {0: 4, 1: 3, 2: 2}
 SUBMAPPED_LENSES = ["tombstone 40 x 20", "tombstone 20 x 60", "tombstone 60 x 10", "vesica 120", "small half disc",
-                    "moon 8", "kinked half disc", "disc of 4 arcs", "ellipse 60 x 30", "ellipse 80 x 20", "egg",
-                    "stadium 80 x 20", "stadium 45 x 30", "rounded square", "half disc one fillet"]
+                    "kinked half disc", "stadium 80 x 20", "stadium 45 x 30", "rounded square"]
 # The submapped shapes whose submapped grid was kept at some size before the kind was chosen by the better grid, the
 # sizes they keep one kind at, and the worst corner their lens grid reaches at least
 SAME_KIND = ["tombstone 20 x 60", "small half disc", "stadium 80 x 20", "stadium 45 x 30", "rounded square"]
@@ -181,10 +183,11 @@ def mesh(part, recombine, size, pins=(), submapped=True, second_order=False, alg
         names.append(name)
     selection = pmx.create.selection_by_ids('geometry', 'geometry', 'parts', [part.id])
     if algorithm_2d is None:
-        items.add_shell_gmsh("PyTest_Lens", selection, algorithm_recombine=recombine, transfinite_submapped=submapped)
+        items.add_shell_gmsh("PyTest_Lens", selection, algorithm_recombine=recombine, transfinite_submapped=submapped,
+                             transfinite_min_angle_deg=45.0, boundary_layer="None")
     else:
         items.add_shell_gmsh("PyTest_Lens", selection, algorithm_2d=algorithm_2d, algorithm_recombine=recombine,
-                             transfinite_submapped=submapped)
+                             transfinite_submapped=submapped, transfinite_min_angle_deg=45.0, boundary_layer="None")
     names.append("PyTest_Lens")
     start = time.time()
     try:

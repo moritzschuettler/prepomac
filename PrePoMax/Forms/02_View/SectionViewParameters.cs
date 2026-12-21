@@ -165,8 +165,9 @@ namespace PrePoMax.Forms
         //
         [Category("Section type")]
         [OrderedDisplayName(0, 10, "Element-wise section")]
-        [Description("Select Yes to remove the finite elements cut by the plane and to show the faces of the remaining " +
-                     "elements instead of a planar cut. Nodes, elements and parts can be selected on the exposed faces.")]
+        [Description("Select Yes to keep the finite elements whose centre lies on the visible side of the plane and to " +
+                     "show their faces instead of a planar cut. Nodes, elements and parts can be selected on the exposed " +
+                     "faces.")]
         [Id(1, 4)]
         public bool ElementWise { get { return _elementWise; } set { _elementWise = value; } }
         //

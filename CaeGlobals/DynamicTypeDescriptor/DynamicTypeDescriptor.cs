@@ -1793,6 +1793,10 @@ namespace DynamicTypeDescriptor
                 m_value = m_pd.GetValue(m_owner);
             }
 
+            AddDefaultStandardValues();
+        }
+        private void AddDefaultStandardValues()
+        {
             if (PropertyType.IsEnum)
             {
                 StandardValueAttribute[] sva = StandardValueAttribute.GetEnumItems(PropertyType);
@@ -2307,6 +2311,11 @@ namespace DynamicTypeDescriptor
                 if (standardValueNames.Contains(standardValue.Value.ToString())) valuesToRemove.Add(standardValue);
             }
             foreach (var standardValue in valuesToRemove) m_StatandardValues.Remove(standardValue);
+        }
+        public void ResetStandardValues()
+        {
+            m_StatandardValues.Clear();
+            AddDefaultStandardValues();
         }
         
         private Image m_ValueImage = null;

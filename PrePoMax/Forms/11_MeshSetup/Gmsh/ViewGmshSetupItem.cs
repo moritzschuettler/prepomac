@@ -115,15 +115,15 @@ namespace PrePoMax.Forms
         }
         //
         [CategoryAttribute("Mesh settings")]
-        [OrderedDisplayName(8, 20, "Transfinite threshold angle")]
-        [DescriptionAttribute("Faces with a corner angle larger than the threshold angle or smaller than 180° minus the " +
-                              "threshold angle are meshed without the transfinite constraint.")]
+        [OrderedDisplayName(8, 20, "Transfinite min angle")]
+        [DescriptionAttribute("Faces with a corner angle smaller than the minimum angle or larger than 180° minus the " +
+                              "minimum angle are meshed without the transfinite constraint.")]
         [TypeConverter(typeof(StringAngleDegConverter))]
         [Id(8, 3)]
-        public double TransfiniteAngleDeg
+        public double TransfiniteMinAngleDeg
         {
-            get { return _gmshSetupItem.TransfiniteAngleDeg; }
-            set { _gmshSetupItem.TransfiniteAngleDeg = value; }
+            get { return _gmshSetupItem.TransfiniteMinAngleDeg; }
+            set { _gmshSetupItem.TransfiniteMinAngleDeg = value; }
         }
         //
         [CategoryAttribute("Mesh optimization")]
@@ -300,8 +300,8 @@ namespace PrePoMax.Forms
             if (_dctd.GetProperty(nameof(TransfiniteFourSided)).IsBrowsable)
             {
                 bool submapped = _dctd.GetProperty(nameof(TransfiniteSubmapped)).IsBrowsable && TransfiniteSubmapped;
-                _dctd.GetProperty(nameof(TransfiniteAngleDeg)).SetIsBrowsable(_gmshSetupItem.IsTransfiniteThreeSided ||
-                                                                              TransfiniteFourSided || submapped);
+                _dctd.GetProperty(nameof(TransfiniteMinAngleDeg)).SetIsBrowsable(_gmshSetupItem.IsTransfiniteThreeSided ||
+                                                                                 TransfiniteFourSided || submapped);
             }
             // Element size
             if (_dctd.GetProperty(nameof(ElementSizeType)).IsBrowsable)

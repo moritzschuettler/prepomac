@@ -134,6 +134,8 @@ namespace PrePoMax.Python.Journal
                    command is FlipStlPartSurfacesNormal || command is CFuseFaces || command is COffsetFace ||
                    command is CRepairGeometry || command is CSplitGeometry || command is CSplitPeriodicFaces ||
                    command is CSwapPartGeometries || command is CGroupSplitCells || command is CRenameSplitSubPart ||
+                   command is CMoveShellFacesToSubPart || command is CRenameShellSubPart ||
+                   command is CExtractSubPartsToParts ||
                    command is CSplitAFaceUsingTwoPoints || command is CExtractSurface;
         }
         private static int GetLineCount(string text)

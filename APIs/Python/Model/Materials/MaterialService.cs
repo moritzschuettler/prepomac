@@ -9,6 +9,7 @@
 
 using CaeGlobals;
 using CaeModel;
+using Python.Runtime;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -76,7 +77,12 @@ namespace APIs.Python.Model
             if (temperatureDependent != null)
                 material.TemperatureDependent =
                     PythonValueConverter.ToBool(temperatureDependent, "temperature_dependent");
-            if (properties != null || temperatureDependent != null) CheckRowsAreUsed(material);
+            if (properties != null || temperatureDependent != null)
+            {
+                CheckRowsAreUsed(material);
+                PythonModelArgumentCheck.Apply(material.CheckTemperatures,
+                                               properties != null ? "properties" : "temperature_dependent");
+            }
             //
             EnsureCommandsAvailable();
             _modelGateway.ReplaceMaterial(storedName, material);
@@ -87,6 +93,68 @@ namespace APIs.Python.Model
         {
             EnsureCommandsAvailable();
             _modelGateway.DuplicateMaterials(names);
+        }
+        public void SetAll(object materials)
+        {
+            PyObject entries = materials as PyObject;
+            Material[] ordered;
+            using (Py.GIL())
+            {
+                if (entries == null || (!PyList.IsListType(entries) && !PyTuple.IsTupleType(entries)))
+                    throw new PythonAPIException("The argument 'materials' must be a list of material names or dictionaries.");
+                ordered = new Material[entries.Length()];
+                for (int i = 0; i < ordered.Length; i++)
+                {
+                    using (PyObject entry = entries[i])
+                    {
+                        if (PyString.IsStringType(entry)) ordered[i] = ResolveMaterial(entry.As<string>());
+                        else if (PyDict.IsDictType(entry))
+                        {
+                            using (PyDict definition = new PyDict(entry)) ordered[i] = BuildDefinition(definition);
+                        }
+                        else throw new PythonAPIException("The entry at materials[" + i + "] must be a material name " +
+                                                          "or dictionary.");
+                    }
+                }
+            }
+            PythonNameComparer.RefuseRepeated(ordered.Select(material => material.Name).ToArray(), "materials");
+            EnsureCommandsAvailable();
+            _modelGateway.SetMaterials(ordered);
+        }
+        private Material BuildDefinition(PyDict definition)
+        {
+            using (PyObject keys = definition.Keys())
+            {
+                for (int i = 0; i < keys.Length(); i++)
+                {
+                    using (PyObject key = keys[i])
+                    {
+                        string field = PyString.IsStringType(key) ? key.As<string>() : null;
+                        if (field != "name" && field != "properties" && field != "description" &&
+                            field != "temperature_dependent" && field != "active")
+                            throw new PythonAPIException("Unknown field '" + key + "' in a 'materials' definition.");
+                    }
+                }
+            }
+            if (!definition.HasKey("name") || !definition.HasKey("properties"))
+                throw new PythonAPIException("A 'materials' definition requires both 'name' and 'properties'.");
+            using (PyObject name = definition.GetItem("name"))
+            using (PyObject properties = definition.GetItem("properties"))
+            using (PyObject description = definition.HasKey("description") ? definition.GetItem("description") : null)
+            using (PyObject temperature = definition.HasKey("temperature_dependent") ?
+                                          definition.GetItem("temperature_dependent") : null)
+            using (PyObject active = definition.HasKey("active") ? definition.GetItem("active") : null)
+            {
+                string nameText = PythonValueConverter.ToText(name, "name", false);
+                PythonNameComparer.ValidateFormat(nameText, "name", null, _additionalNameCharacters);
+                string descriptionText = description == null || description.IsNone() ? null :
+                                         PythonValueConverter.ToText(description, "description", false);
+                object temperatureValue = temperature == null || temperature.IsNone() ? null :
+                                          temperature.AsManagedObject(typeof(object));
+                Material material = Build(nameText, properties, descriptionText, temperatureValue);
+                if (active != null) material.Active = PythonValueConverter.ToBool(active.AsManagedObject(typeof(object)), "active");
+                return material;
+            }
         }
         public void Remove(string[] names)
         {
@@ -116,6 +184,7 @@ namespace APIs.Python.Model
                 material.TemperatureDependent =
                     PythonValueConverter.ToBool(temperatureDependent, "temperature_dependent");
             CheckRowsAreUsed(material);
+            PythonModelArgumentCheck.Apply(material.CheckTemperatures, "properties");
             //
             return material;
         }
@@ -197,6 +266,7 @@ namespace APIs.Python.Model
             if (property is ElasticEngineeringConstants engineeringConstants)
                 return engineeringConstants.EngineeringConstantsTemp;
             if (property is ElasticLamina lamina) return lamina.LaminaConstantsTemp;
+            if (property is Hyperelastic hyperelastic) return hyperelastic.CoefficientsTemp;
             if (property is SpecificHeat specificHeat) return specificHeat.SpecificHeatTemp;
             if (property is ThermalConductivity thermalConductivity) return thermalConductivity.ThermalConductivityTemp;
             if (property is ThermalExpansion thermalExpansion) return thermalExpansion.ThermalExpansionTemp;

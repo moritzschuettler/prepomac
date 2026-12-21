@@ -39,33 +39,36 @@ namespace PrePoMax.Settings
         // Variables                                                                                                                
         [PmxKey(0)] private GeneralSettings _generalSettings;
         [PmxKey(1)] private DynamicCustomTypeDescriptor _dctd = null;
-        [PmxKey(2)] private bool _splitPeriodicFaces;
 
 
         // Properties                                                                                                               
-        [Category("General")]
+        [Category("Files")]
         [OrderedDisplayName(0, 10, "Open last file")]
         [Description("When the program starts open the last file Saved/Opened.")]
+        [Id(1, 1)]
         public bool OpenLastFile { get { return _generalSettings.OpenLastFile; } set { _generalSettings.OpenLastFile = value; } }
         //
-        [Category("General")]
+        [Category("Files")]
         [OrderedDisplayName(1, 10, "Last file name")]
         [Description("The name of the last file Saved/Opened.")]
+        [Id(2, 1)]
         [ReadOnly(true)]
         public string LastFileName { get { return _generalSettings.LastFileName; } set { _generalSettings.LastFileName = value; } }
         //
-        [Category("General")]
+        [Category("Files")]
         [OrderedDisplayName(2, 10, "Save results in .pmx files")]
         [Description("Save the results in the PrePoMax .pmx file.")]
+        [Id(3, 1)]
         public bool SaveResultsInPmx
         {
             get { return _generalSettings.SaveResultsInPmx; }
             set { _generalSettings.SaveResultsInPmx = value; }
         }
         //
-        [Category("General")]
+        [Category("Files")]
         [OrderedDisplayName(3, 10, "Compress .pmx files")]
         [Description("Select the .pmx file compression level.")]
+        [Id(4, 1)]
         public CompressionEnum Compression
         {
             get
@@ -84,9 +87,10 @@ namespace PrePoMax.Settings
             }
         }
         //
-        [Category("General")]
-        [OrderedDisplayName(4, 10, "Default unit system")]
+        [Category("Units")]
+        [OrderedDisplayName(0, 10, "Default unit system")]
         [Description("Select the default unit system for new models.")]
+        [Id(1, 2)]
         public string UnitSystemType
         {
             get
@@ -107,46 +111,65 @@ namespace PrePoMax.Settings
             }
         }
         //
-        [Category("Regenerate older files")]
-        [OrderedDisplayName(0, 10, "Split periodic faces")]
-        [Description("Older files split the CAD periodic faces automatically during geometry import and after " +
-                     "every geometry operation. Select yes to regenerate their history the same way. New " +
-                     "models split them using Geometry -> CAD Part -> Split Periodic Faces.")]
-        public bool SplitPeriodicFaces
+        [Category("Display formats")]
+        [OrderedDisplayName(0, 10, "Number format")]
+        [Description("Select the number format for displayed output values.")]
+        [Id(1, 3)]
+        public NumberFormatType NumberFormat
         {
-            get { return _splitPeriodicFaces; }
+            get { return _generalSettings.NumberFormat; }
+            set { _generalSettings.NumberFormat = value; }
+        }
+        //
+        [Category("Display formats")]
+        [OrderedDisplayName(1, 10, "Number of significant digits")]
+        [Description("Set the number of significant digits for displayed output values (2 ... 8).")]
+        [Id(2, 3)]
+        public int NumberOfSignificantDigits
+        {
+            get { return _generalSettings.NumberOfSignificantDigits; }
+            set { _generalSettings.NumberOfSignificantDigits = value; }
+        }
+        //
+        [Category("Display formats")]
+        [OrderedDisplayName(2, 10, "Date format")]
+        [Description("Select the format of the displayed dates: the results status block, the command history " +
+                     "and the output window.")]
+        [Id(3, 3)]
+        public DateFormatEnum DateFormat
+        {
+            get { return _generalSettings.DateFormat; }
             set
             {
-                _splitPeriodicFaces = value;
-                //
-                if (_splitPeriodicFaces == true)
-                {
-                    if (_generalSettings.NumOfSplitFaces < 2) _generalSettings.NumOfSplitFaces = 2;
-                }
-                else _generalSettings.NumOfSplitFaces = 1;
-                //
+                _generalSettings.DateFormat = value;
                 UpdateVisibility();
             }
         }
-        [Category("Regenerate older files")]
-        [OrderedDisplayName(1, 10, "Number of resulting faces")]
-        [Description("Select the number of faces the CAD periodic faces of older files are split into when " +
-                     "their history is regenerated.")]
-        public int NumOfSplitFaces
+        //
+        [Category("Display formats")]
+        [OrderedDisplayName(3, 10, "Custom date format")]
+        [Description("Enter a .NET date format, such as yyyy-MM-dd, dd.MM.yyyy or d. MMM yyyy.")]
+        [Id(4, 3)]
+        public string CustomDateFormat
         {
-            get { return _generalSettings.NumOfSplitFaces; }
-            set { _generalSettings.NumOfSplitFaces = value; }
+            get { return _generalSettings.CustomDateFormat; }
+            set { _generalSettings.CustomDateFormat = value; }
         }
         //
-        [Category("Import mesh")]
-        [OrderedDisplayName(0, 10, "Edge angle")]
-        [Description("Select the edge angle for the detection of model edges. The angle will be used for future imports.")]
-        [TypeConverter(typeof(StringAngleDegConverter))]
-        public double EdgeAngle { get { return _generalSettings.EdgeAngle; } set { _generalSettings.EdgeAngle = value; } }
+        [Category("Display formats")]
+        [OrderedDisplayName(4, 10, "Time format")]
+        [Description("Select the format of the displayed times.")]
+        [Id(5, 3)]
+        public TimeFormatEnum TimeFormat
+        {
+            get { return _generalSettings.TimeFormat; }
+            set { _generalSettings.TimeFormat = value; }
+        }
         //
         [Category("Open results")]
         [OrderedDisplayName(0, 10, "Run history postprocessing")]
         [Description("Select yes to run existing history postprocessing commands from the results with the same file name.")]
+        [Id(1, 4)]
         public RunPostProcessingEnum RunPostprocessingCommands
         {
             get { return _generalSettings.RunHistoryPostprocessing; }
@@ -156,6 +179,7 @@ namespace PrePoMax.Settings
         [Category("Property editor")]
         [OrderedDisplayName(0, 10, "Show all properties")]
         [Description("Select yes to always show the amplitude, coordinate system and distribution selection properties.")]
+        [Id(1, 5)]
         public bool ShowAllProperties
         {
             get { return _generalSettings.ShowAllProperties; }
@@ -168,14 +192,10 @@ namespace PrePoMax.Settings
         {
             _generalSettings = generalSettings;
             //
-            if (_generalSettings.NumOfSplitFaces > 1) _splitPeriodicFaces = true;
-            else _splitPeriodicFaces = false;
-            //
             _dctd = ProviderInstaller.Install(this);
             // Now lets display Yes/No instead of True/False
             _dctd.RenameBooleanPropertyToYesNo(nameof(OpenLastFile));
             _dctd.RenameBooleanPropertyToYesNo(nameof(SaveResultsInPmx));
-            _dctd.RenameBooleanPropertyToYesNo(nameof(SplitPeriodicFaces));
             _dctd.RenameBooleanPropertyToYesNo(nameof(ShowAllProperties));
             // Add unit system types as description strings
             List<string> descriptions = new List<string>();
@@ -195,13 +215,12 @@ namespace PrePoMax.Settings
         public void Reset()
         {
             _generalSettings.Reset();
-            _splitPeriodicFaces = true;
             //
             UpdateVisibility();
         }
         private void UpdateVisibility()
         {
-            _dctd.GetProperty(nameof(NumOfSplitFaces)).SetIsBrowsable(_splitPeriodicFaces);
+            _dctd.GetProperty(nameof(CustomDateFormat)).SetIsBrowsable(_generalSettings.DateFormat == DateFormatEnum.Custom);
         }
     }
 

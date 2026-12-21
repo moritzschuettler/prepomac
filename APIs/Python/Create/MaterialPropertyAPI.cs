@@ -28,6 +28,7 @@ namespace APIs.Python
             { typeof(ElasticWithDensity), "elastic_with_density" },
             { typeof(ElasticEngineeringConstants), "elastic_engineering_constants" },
             { typeof(ElasticLamina), "elastic_lamina" },
+            { typeof(Hyperelastic), "hyperelastic" },
             { typeof(Plastic), "plastic" },
             { typeof(SlipWear), "slip_wear" },
             { typeof(CompositeStrength), "composite_strength" },
@@ -131,6 +132,12 @@ namespace APIs.Python
             else if (_property is ElasticEngineeringConstants engineeringConstants)
                 values["constants"] = ToTable(engineeringConstants.EngineeringConstantsTemp);
             else if (_property is ElasticLamina lamina) values["constants"] = ToTable(lamina.LaminaConstantsTemp);
+            else if (_property is Hyperelastic hyperelastic)
+            {
+                values["model"] = hyperelastic.Model.ToString();
+                values["coefficients"] = ToTable(hyperelastic.CoefficientsTemp);
+                values["order"] = hyperelastic.Order;
+            }
             else if (_property is Plastic plastic)
             {
                 values["stress_strain"] = ToTable(plastic.StressStrainTemp);
@@ -179,6 +186,79 @@ namespace APIs.Python
         internal MaterialProperty GetPropertyCopy()
         {
             return _property.DeepClone();
+        }
+        [PythonAPI("Returns the stresses of a hyperelastic property in a test, Uniaxial, Equibiaxial or PureShear, at " +
+                   "the stretches of the loaded direction. The free directions contract until their stress vanishes, " +
+                   "with the compressibilities the solver uses, which replaces a D1 of 0 with 0.1 over the initial " +
+                   "shear modulus and a D2 or D3 of 0 with its square or cube. The nominal stress is the force per " +
+                   "undeformed area and the true stress the force per deformed area. The row selects the data point " +
+                   "of a temperature dependent property.",
+                   Arguments = "test: str, stretches: list[float], true_stress: bool = False, row: int = 0",
+                   Returns = "list[float]",
+                   Example = "rubber = pmx.create.hyperelastic('NeoHooke', [[0.5, 0, 0]])\n" +
+                             "rubber.get_test_stresses('Uniaxial', [1.0, 1.5, 2.0])")]
+        public object get_test_stresses(object test, object stretches, object true_stress = null, object row = null)
+        {
+            Hyperelastic hyperelastic = GetHyperelastic("get_test_stresses");
+            HyperelasticTestMode mode = PythonValueConverter.ToEnum<HyperelasticTestMode>(
+                PythonValueConverter.ToText(test, "test", false), "test");
+            double[] stretchValues = PythonDoubleListConverter.ToFiniteDoubleArray(stretches, "stretches");
+            bool trueStress = PythonValueConverter.ToBoolOrDefault(true_stress, false, "true_stress");
+            int rowId = GetRowId(hyperelastic, row);
+            for (int i = 0; i < stretchValues.Length; i++)
+            {
+                if (!(stretchValues[i] > 0))
+                    throw new PythonAPIException("The argument 'stretches' must contain values larger than 0.");
+            }
+            //
+            return PythonListConverter.ToPythonList(hyperelastic.GetTestStresses(mode, stretchValues, rowId, trueStress));
+        }
+        [PythonAPI("Returns the stretches nearest to 1, below and above it, from which the nominal stress of a " +
+                   "hyperelastic property in a test, Uniaxial, Equibiaxial or PureShear, no longer grows with the " +
+                   "stretch. Past them the material is unstable. A limit is None where the stress grows over the " +
+                   "whole range from min_stretch to max_stretch. The limits are found to a relative precision of " +
+                   "1e-6.",
+                   Arguments = "test: str, row: int = 0, min_stretch: float = 0.1, max_stretch: float = 10",
+                   Returns = "list[float | None]",
+                   Example = "rubber = pmx.create.hyperelastic('Polynomial', [[0.4, 0.1, -0.02, 0, 0, 0, 0, 0]], " +
+                             "order=2)\n" +
+                             "compression_limit, tension_limit = rubber.get_stability_limits('Uniaxial')")]
+        public object get_stability_limits(object test, object row = null, object min_stretch = null,
+                                           object max_stretch = null)
+        {
+            Hyperelastic hyperelastic = GetHyperelastic("get_stability_limits");
+            HyperelasticTestMode mode = PythonValueConverter.ToEnum<HyperelasticTestMode>(
+                PythonValueConverter.ToText(test, "test", false), "test");
+            int rowId = GetRowId(hyperelastic, row);
+            double minStretch = min_stretch == null ? 0.1 : PythonValueConverter.ToFiniteDouble(min_stretch, "min_stretch");
+            double maxStretch = max_stretch == null ? 10 : PythonValueConverter.ToFiniteDouble(max_stretch, "max_stretch");
+            if (!(minStretch > 0) || !(minStretch < 1))
+                throw new PythonAPIException("The argument 'min_stretch' must be larger than 0 and smaller than 1.");
+            if (!(maxStretch > 1))
+                throw new PythonAPIException("The argument 'max_stretch' must be larger than 1.");
+            //
+            double compressionLimit;
+            double tensionLimit;
+            hyperelastic.GetStabilityLimits(mode, rowId, minStretch, maxStretch, out compressionLimit, out tensionLimit);
+            object[] limits = new object[] { double.IsNaN(compressionLimit) ? null : (object)compressionLimit,
+                                             double.IsNaN(tensionLimit) ? null : (object)tensionLimit };
+            return PythonListConverter.ToPythonList(limits);
+        }
+        private Hyperelastic GetHyperelastic(string methodName)
+        {
+            Hyperelastic hyperelastic = _property as Hyperelastic;
+            if (hyperelastic == null)
+                throw new PythonAPIException("The method " + methodName + " is available only for a hyperelastic " +
+                                             "property, not for the " + GetPropertyType(_property) + " property.");
+            return hyperelastic;
+        }
+        private static int GetRowId(Hyperelastic hyperelastic, object row)
+        {
+            int rowId = PythonValueConverter.ToIntOrDefault(row, 0, "row");
+            int rowCount = hyperelastic.CoefficientsTemp.Length;
+            if (rowId < 0 || rowId >= rowCount)
+                throw new PythonAPIException("The argument 'row' must be from 0 to " + (rowCount - 1) + ".");
+            return rowId;
         }
         public override string ToString()
         {

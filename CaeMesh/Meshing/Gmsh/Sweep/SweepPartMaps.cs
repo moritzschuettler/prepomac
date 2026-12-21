@@ -24,6 +24,7 @@ namespace CaeMesh
         // Variables
         private Dictionary<int, Dictionary<int, HashSet<int>>> _partIdSurfaceIdSurfaceNeighbourIds;
         private Dictionary<int, Dictionary<int, HashSet<int>>> _partIdVertexIdEdgeIds;
+        private Dictionary<int, int[][]> _partIdEdgeIdVertexIds;
         private Dictionary<int, List<HashSet<int>>> _partIdSmoothSurfaceIdGroups;
         private Dictionary<int, bool> _partIdIsTransfiniteBlock;
         private Dictionary<int, Dictionary<int, GeomFaceData>> _partIdSurfaceIdFaceData;
@@ -37,6 +38,7 @@ namespace CaeMesh
         {
             _partIdSurfaceIdSurfaceNeighbourIds = new Dictionary<int, Dictionary<int, HashSet<int>>>();
             _partIdVertexIdEdgeIds = new Dictionary<int, Dictionary<int, HashSet<int>>>();
+            _partIdEdgeIdVertexIds = new Dictionary<int, int[][]>();
             _partIdSmoothSurfaceIdGroups = new Dictionary<int, List<HashSet<int>>>();
             _partIdIsTransfiniteBlock = new Dictionary<int, bool>();
             _partIdSurfaceIdFaceData = new Dictionary<int, Dictionary<int, GeomFaceData>>();
@@ -67,6 +69,23 @@ namespace CaeMesh
             _partIdVertexIdEdgeIds.Add(part.PartId, vertexIdEdgeIds);
             //
             return vertexIdEdgeIds;
+        }
+        /// <summary>
+        /// The vertices of an edge, as the visualization gives them, found the first time the edge is asked for. The
+        /// array is the kept one and must not be changed.
+        /// </summary>
+        public int[] GetEdgeVertexIds(BasePart part, int edgeId)
+        {
+            int[][] edgeIdVertexIds;
+            if (!_partIdEdgeIdVertexIds.TryGetValue(part.PartId, out edgeIdVertexIds))
+            {
+                edgeIdVertexIds = new int[part.Visualization.EdgeCellIdsByEdge.Length][];
+                _partIdEdgeIdVertexIds.Add(part.PartId, edgeIdVertexIds);
+            }
+            if (edgeIdVertexIds[edgeId] == null)
+                edgeIdVertexIds[edgeId] = part.Visualization.GetVertexNodeIdsForEdgeId(edgeId);
+            //
+            return edgeIdVertexIds[edgeId];
         }
         /// <summary>
         /// Whether the part is a block the transfinite mesher accepts, asked of the caller once per part.

@@ -112,6 +112,38 @@ namespace PrePoMax
                 _dctd.GetProperty(entry.Value).SetIsBrowsable(browsable);
             }
         }
+        public bool IsRegionTypeAvailable(RegionTypeEnum regionType)
+        {
+            string regionTypeName = regionType.ToFriendlyString();
+            return _dctd.GetProperty(nameof(RegionType)).StatandardValues.Any(value => value.ToString() == regionTypeName);
+        }
+        public bool IsRegionPickedInView()
+        {
+            if (_multiRegion == null) return false;
+            return _multiRegion.RegionType == RegionTypeEnum.Selection ||
+                   (_multiRegion.RegionType == RegionTypeEnum.ReferencePointName &&
+                    IsRegionTypeAvailable(RegionTypeEnum.Selection));
+        }
+        public bool SetRegionToPickedReferencePoint(string referencePointName)
+        {
+            if (_multiRegion == null) return false;
+            if (_multiRegion.RegionType != RegionTypeEnum.ReferencePointName)
+            {
+                if (_multiRegion.RegionType != RegionTypeEnum.Selection ||
+                    !IsRegionTypeAvailable(RegionTypeEnum.ReferencePointName)) return false;
+                RegionType = RegionTypeEnum.ReferencePointName.ToFriendlyString();
+            }
+            _multiRegion.RegionName = referencePointName;
+            return true;
+        }
+        public bool SetRegionToPickedSelection(int[] ids)
+        {
+            if (_multiRegion == null || ids == null || ids.Length == 0) return false;
+            if (_multiRegion.RegionType != RegionTypeEnum.ReferencePointName ||
+                !IsRegionTypeAvailable(RegionTypeEnum.Selection)) return false;
+            RegionType = RegionTypeEnum.Selection.ToFriendlyString();
+            return true;
+        }
         public virtual bool IsPropertyValueMissing(string propertyName)
         {
             return _multiRegion != null && propertyName == nameof(RegionType) &&

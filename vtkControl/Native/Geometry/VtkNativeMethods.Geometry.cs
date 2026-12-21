@@ -16,7 +16,7 @@ namespace vtkControl.Native
     internal static partial class VtkNativeMethods
     {
         // Variables
-        public const int GeometryApiVersion = 11;
+        public const int GeometryApiVersion = 13;
 
 
         // Methods
@@ -62,7 +62,8 @@ namespace vtkControl.Native
         public static extern VtkNativeStatus vtkn_view_add_labels(IntPtr view, byte[] name, double[] positions3, int count,
                                                                   byte[] labels, double[] colorRgb, int fontSize, int layer);
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
-        public static extern VtkNativeStatus vtkn_view_add_coordinate_system_symbol(IntPtr view, double[] origin3,
+        public static extern VtkNativeStatus vtkn_view_add_coordinate_system_symbol(IntPtr view, byte[] name,
+                                                                                    double[] origin3,
                                                                                     double[] axisDirections9, byte[] labels,
                                                                                     double symbolSize, int layer,
                                                                                     int materialAxes);
@@ -92,6 +93,7 @@ namespace vtkControl.Native
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
         public static extern VtkNativeStatus vtkn_view_set_section_view_data(IntPtr view, byte[] name, IntPtr volumeGrid,
                                                                              float[] values, int valueCount,
+                                                                             float[] cellValues, int cellValueCount,
                                                                              double[] sectionColorRgba, int hatchIndex,
                                                                              int hasVolumeCells);
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
@@ -122,6 +124,9 @@ namespace vtkControl.Native
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
         public static extern VtkNativeStatus vtkn_view_set_animation_frame(IntPtr view, int frameNumber);
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern VtkNativeStatus vtkn_view_set_blended_animation_frame(IntPtr view, int frameNumber,
+                                                                                   int nextFrameNumber, double weight);
+        [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
         public static extern VtkNativeStatus vtkn_view_get_bounds(IntPtr view, double[] bounds6, out int hasBounds);
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
         public static extern VtkNativeStatus vtkn_view_render_to_png(IntPtr view, byte[] fileName, int transparentBackground,
@@ -133,6 +138,8 @@ namespace vtkControl.Native
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
         public static extern VtkNativeStatus vtkn_view_set_highlight_colors(IntPtr view, double[] primaryRgb,
                                                                             double[] secondaryRgb);
+        [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern VtkNativeStatus vtkn_view_set_selection_glow(IntPtr view, int enabled);
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
         public static extern VtkNativeStatus vtkn_view_clear_actors(IntPtr view);
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]

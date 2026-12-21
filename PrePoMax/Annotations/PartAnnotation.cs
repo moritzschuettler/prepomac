@@ -68,7 +68,7 @@ namespace PrePoMax
             // Volume/Area
             string areaUnit = Controller.GetAreaUnit();
             string volumeUnit = Controller.GetVolumeUnit();
-            string numberFormat = Controller.Settings.NumberFormat.GetNumberFormat();
+            string numberFormat = Controller.Settings.General.GetNumberFormat();
             bool volume = part.PartType == PartType.Solid || part.PartType == PartType.SolidAsShell ||
                           part.PartType == PartType.Compound;
             string volumeArea = null;

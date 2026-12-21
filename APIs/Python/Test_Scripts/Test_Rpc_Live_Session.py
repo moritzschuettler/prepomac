@@ -873,6 +873,79 @@ def read_layout_states(client):
     return value["value"]
 
 
+def check_materials_set_all(client):
+    """Moving a material preserves its keyword edits. A same-name definition starts fresh, also on replay."""
+    def run(source):
+        result = client.result("exec", {"source": source})
+        check(not result["failed"], source + ": " + result["error"])
+        return [command["type"] for command in result["recordedCommands"]]
+
+    def replay_and_check(assertions, batches):
+        journal = client.result("history", {"include_journal": True})["journal"]
+        check(journal["refusedCommandCount"] == 0, str(journal["refusals"]))
+        source = journal["source"]
+        check(source.count("pmx.model.materials.set_all(") == batches, source)
+        run("pmx.new_model('ThreeD', 'MM_TON_S_C', discard_changes=True)")
+        run(source)
+        run(assertions)
+
+    run("pmx.new_model('ThreeD', 'MM_TON_S_C', discard_changes=True)\n" +
+        "pmx.import_file(%r)" % os.path.join(MODELS, "cube.inp"))
+    run("""m = pmx.model.materials
+k = pmx.model.keywords
+m.add('BatchA', pmx.create.density(1))
+m.add('BatchB', pmx.create.density(2))
+old_path = next(list(e.indices) for e in k.get_model_keywords() if 'Name=BatchB' in e.data)
+k.set_override(old_path + [0], data='** edited density')
+k.set_user_keyword(old_path + [1], '** retained keyword')""")
+    batch = "m.set_all(['batchb', 'BatchA', dict(name='Cold', properties=pmx.create.density(3), active=False)])"
+    check(run(batch) == ["CSetMaterials"], "the batch must record exactly one CSetMaterials")
+    run("assert list(k.get_overrides()[0].indices)[:-1] != old_path")
+    moved = """m = pmx.model.materials
+k = pmx.model.keywords
+assert list(m.get_names()) == ['BatchB', 'BatchA', 'Cold'] and not m['Cold'].active
+path = next(list(e.indices) for e in k.get_model_keywords() if 'Name=BatchB' in e.data)
+assert [(list(e.indices), e.data) for e in k.get_user_keywords()] == [(path + [1], '** retained keyword')]
+assert [(list(e.indices), e.data) for e in k.get_overrides()] == [(path + [0], '** edited density')]"""
+    run(moved)
+    before = client.result("status")["model"]["commandCount"]
+    for invalid, reason in (("['BatchA', dict(name='batcha', properties=pmx.create.density(1))]", "more than once"),
+                            ("['BatchA', 'Missing']", "'Missing'"),
+                            ("[dict(name='New', properties=[])]", "'properties'"),
+                            ("[dict(name='New', properties=pmx.create.density(1), typo=True)]", "'typo'")):
+        result = client.result("exec", {"source": "m.set_all(" + invalid + ")"})
+        check(result["failed"] and "PythonAPIException:" in result["error"] and reason in result["error"]
+              and not result["recordedCommands"], "unexpected result for invalid batch " + invalid + ": " + str(result))
+    check(client.result("status")["model"]["commandCount"] == before, "a refusal changed history")
+    run(moved)
+    replay_and_check(moved, 1)
+    batch = ("m.set_all([dict(name='BatchB', properties=pmx.create.elastic([[42, 0.3, 20]]), "
+             "description='new steel', temperature_dependent=True), 'Cold'])")
+    check(run(batch) == ["CSetMaterials"], "the replacement must record exactly one CSetMaterials")
+    replaced = """m = pmx.model.materials
+k = pmx.model.keywords
+assert list(m.get_names()) == ['BatchB', 'Cold'] and not m['Cold'].active
+assert m['BatchB'].description == 'new steel' and m['BatchB'].temperature_dependent
+assert list(m['BatchB'].get_property_types()) == ['elastic']
+assert k.count == 0 and k.override_count == 0"""
+    run(replaced)
+    replay_and_check(replaced, 2)
+    run("""m.activate(['Cold'])
+cold_path = next(list(e.indices) for e in k.get_model_keywords() if 'Name=Cold' in e.data)
+k.set_user_keyword(cold_path + [0], '** held while inactive')
+m.deactivate(['Cold'])
+m.set_all(['Cold', 'BatchB'])""")
+    held = """m = pmx.model.materials
+k = pmx.model.keywords
+path = next(list(e.indices) for e in k.get_model_keywords() if 'Cold: Deactivated' in e.data)
+assert path[1] == 0 and not m['Cold'].active
+assert [(list(e.indices), e.data) for e in k.get_user_keywords()] == [(path + [0], '** held while inactive')]"""
+    run(held)
+    replay_and_check(held, 3)
+    check(run("m.set_all([])") == ["CSetMaterials"], "clearing must record one batch")
+    run("assert len(pmx.model.materials) == 0 and pmx.model.keywords.count == 0")
+
+
 def check_journal_of_layouts(client):
     """Tree layouts, physical constants left undefined and a deactivated part must come back from their journal."""
     model = "pmx.new_model('ThreeD', 'MM_TON_S_C')"
@@ -1179,13 +1252,13 @@ def check_journal_of_dialog_appearance(client):
         "pmx.create.friction(0.1)])",
         "pmx.model.contact_pairs.add('look_pair', 'look_si', face(3), face(4), adjustment_size=0.01, "
         "master_color=[10, 20, 30], slave_color='Red')",
-        "pmx.model.contact_pairs.replace('look_pair', adjustment_size=float('nan'), master_color='Yellow')",
+        "pmx.model.contact_pairs.replace('look_pair', adjustment_size=float('nan'), master_color='Gold')",
         # Two surface colors on a tie, taken back to the default, and one color on the other constraints
         "pmx.model.constraints.add_tie('look_tie', face(5), face(6), master_color=[1, 2, 3], slave_color=[4, 5, 6, 7])",
-        "pmx.model.constraints.replace_tie('look_tie', slave_color='Yellow')",
+        "pmx.model.constraints.replace_tie('look_tie', slave_color='Gold')",
         "pmx.model.constraints.add_rigid_body('look_rigid', 'look_rp', nodes, color='Green')",
         "pmx.model.constraints.add_point_spring('look_spring', nodes, k1=1, color=[9, 8, 7])",
-        "pmx.model.constraints.replace_point_spring('look_spring', color='Yellow')",
+        "pmx.model.constraints.replace_point_spring('look_spring', color='Gold')",
         "pmx.model.initial_conditions.add_temperature('look_temperature', nodes, 20, color=[50, 60, 70])"])
     result = client.result("exec", {"source": source})
     check(not result["failed"], "the surface types and colors must be accepted: " + result["error"])
@@ -1193,11 +1266,11 @@ def check_journal_of_dialog_appearance(client):
     check(recorded[0:3] == ["Node", "Node", "Element"], "the surface types were not kept: " + str(recorded))
     check(recorded[3] is True and recorded[4] is None, "the adjustment size did not go back to Default: " +
           str(recorded))
-    check(recorded[5] == [255, 255, 0, 255] and recorded[6] == [255, 0, 0, 255],
+    check(recorded[5] == [255, 215, 0, 255] and recorded[6] == [255, 0, 0, 255],
           "the contact pair colors were not kept: " + str(recorded))
-    check(recorded[7] == [1, 2, 3, 255] and recorded[8] == [255, 255, 0, 255],
+    check(recorded[7] == [1, 2, 3, 255] and recorded[8] == [255, 215, 0, 255],
           "the tie colors were not kept: " + str(recorded))
-    check(recorded[9] == [0, 128, 0, 255] and recorded[10] == [255, 255, 0, 255],
+    check(recorded[9] == [0, 128, 0, 255] and recorded[10] == [255, 215, 0, 255],
           "the constraint colors were not kept: " + str(recorded))
     check(recorded[11] == [50, 60, 70, 255], "the initial condition color was not kept: " + str(recorded))
     result = client.result("history", {"include_journal": True})
@@ -1207,9 +1280,9 @@ def check_journal_of_dialog_appearance(client):
     journal_source = journal["source"]
     # An add leaves the defaults out, a replace writes them, because a replace keeps what it is not given
     for expected in ["surface_type='Node'", "surface_type='Element'", "adjustment_size=float('nan')",
-                     "master_color=[10, 20, 30]", "slave_color=[255, 0, 0]", "master_color=[255, 255, 0]",
-                     "slave_color=[4, 5, 6, 7]", "slave_color=[255, 255, 0]", "color=[0, 128, 0]",
-                     "color=[9, 8, 7]", "color=[255, 255, 0]", "color=[50, 60, 70]"]:
+                     "master_color=[10, 20, 30]", "slave_color=[255, 0, 0]", "master_color=[255, 215, 0]",
+                     "slave_color=[4, 5, 6, 7]", "slave_color=[255, 215, 0]", "color=[0, 128, 0]",
+                     "color=[9, 8, 7]", "color=[255, 215, 0]", "color=[50, 60, 70]"]:
         check(expected in journal_source, expected + " is missing from the journal:" + os.linesep + journal_source)
     check("adjustment_size=None" not in journal_source, "a Default adjustment size has no None form:" + os.linesep +
           journal_source)
@@ -2101,6 +2174,7 @@ def main():
         check_journal_of_script_and_properties(client)
         check_journal_of_failed_script(client)
         check_journal_of_missing_section(client)
+        check_materials_set_all(client)
         check_journal_of_layouts(client)
         check_journal_of_compound_group(client)
         check_result_file_opening(client)

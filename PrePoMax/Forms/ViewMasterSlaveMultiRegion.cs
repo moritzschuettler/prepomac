@@ -177,6 +177,39 @@ namespace PrePoMax
                 }
             }
         }
+        public bool IsMasterRegionTypeAvailable(RegionTypeEnum regionType)
+        {
+            string regionTypeName = regionType.ToFriendlyString();
+            return _dctd.GetProperty(nameof(MasterRegionType)).StatandardValues
+                   .Any(value => value.ToString() == regionTypeName);
+        }
+        public bool IsMasterRegionPickedInView()
+        {
+            if (_region == null) return false;
+            return _region.MasterRegionType == RegionTypeEnum.Selection ||
+                   (_region.MasterRegionType == RegionTypeEnum.ReferencePointName &&
+                    IsMasterRegionTypeAvailable(RegionTypeEnum.Selection));
+        }
+        public bool SetMasterRegionToPickedReferencePoint(string referencePointName)
+        {
+            if (_region == null) return false;
+            if (_region.MasterRegionType != RegionTypeEnum.ReferencePointName)
+            {
+                if (_region.MasterRegionType != RegionTypeEnum.Selection ||
+                    !IsMasterRegionTypeAvailable(RegionTypeEnum.ReferencePointName)) return false;
+                MasterRegionType = RegionTypeEnum.ReferencePointName.ToFriendlyString();
+            }
+            _region.MasterRegionName = referencePointName;
+            return true;
+        }
+        public bool SetMasterRegionToPickedSelection(int[] ids)
+        {
+            if (_region == null || ids == null || ids.Length == 0) return false;
+            if (_region.MasterRegionType != RegionTypeEnum.ReferencePointName ||
+                !IsMasterRegionTypeAvailable(RegionTypeEnum.Selection)) return false;
+            MasterRegionType = RegionTypeEnum.Selection.ToFriendlyString();
+            return true;
+        }
         public virtual bool IsPropertyValueMissing(string propertyName)
         {
             if (_region == null) return false;

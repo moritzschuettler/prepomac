@@ -351,7 +351,16 @@ namespace PrePoMax.Python
         // CalculiX keyword editor
         public List<FileInOut.Output.Calculix.CalculixKeyword> GetCalculixModelKeywords()
         {
-            return _controller.GetCalculixModelKeywords();
+            try
+            {
+                return _controller.GetCalculixModelKeywords();
+            }
+            catch (Exception)
+            {
+                // The keywords of an item that lost its region cannot be generated, which is refused naming the item
+                RefuseInvalidModelItems(_controller, "the CalculiX keywords were not generated");
+                throw;
+            }
         }
         public void SetCalculixUserKeywords(CaeGlobals.OrderedDictionary<int[], FileInOut.Output.Calculix.CalculixUserKeyword> keywords)
         {
@@ -450,6 +459,22 @@ namespace PrePoMax.Python
             _controller.ShowInitialConditionsCommand(initialConditionNames);
         }
         // Materials and sections
+        // The user keywords and the modified keywords are addressed by index paths, so a change of the material list
+        // moves them with their materials. That needs the generated keywords, and without them the keywords would
+        // silently end up in other materials, so the call is refused
+        private void RefuseKeywordsThatCannotFollowMaterials(string whatHappened)
+        {
+            if (_controller.CanCalculixKeywordsFollowMaterials()) return;
+            //
+            whatHappened += ", because the CalculiX user keywords and modified keywords cannot be moved with their materials";
+            RefuseInvalidModelItems(_controller, whatHappened);
+            throw new PythonAPIException("The CalculiX keywords of the model cannot be generated, so " + whatHappened + ".");
+        }
+        public void SetMaterials(Material[] materials)
+        {
+            RefuseKeywordsThatCannotFollowMaterials("the materials were not set");
+            _controller.SetMaterialsCommand(materials);
+        }
         public void AddMaterial(Material material)
         {
             _controller.AddMaterialCommand(material);
@@ -464,6 +489,7 @@ namespace PrePoMax.Python
         }
         public void RemoveMaterials(string[] materialNames)
         {
+            RefuseKeywordsThatCannotFollowMaterials("the materials were not removed");
             _controller.RemoveMaterialsCommand(materialNames);
         }
         public void AddSection(Section section)

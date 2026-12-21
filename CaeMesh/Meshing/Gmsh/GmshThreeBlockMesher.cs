@@ -20,8 +20,11 @@ namespace CaeMesh
     /// Meshes a three-sided face by ThreeBlockMapping, the structured mapping every mesher shares: gmsh supplies the
     /// nodes its edges carry, their parameters on the surface and the evaluation of the surface. The face is meshed
     /// by gmsh first, onto the nodes of its edges, and its elements are then replaced and turned the way gmsh turned
-    /// its own. A grid that folds is refused; on a shell the grid must also pass the gate of the other structured
-    /// faces, judged in space, or the face is left as gmsh meshed it.
+    /// its own. The grid of a curved surface is smoothed on the surface itself and its folds are counted there, in
+    /// space (GmshQuadSurface.SmoothGrid). A grid that folds is refused; on a shell the grid must also pass the gate of the
+    /// other structured faces, judged in space, or the face is left as gmsh meshed it. A four-sided face of a shell
+    /// with an edge inside it, which gmsh's own transfinite grid would cross, is meshed the same way with the one
+    /// block of FourSidedMapping, and its grid then follows the edge (GmshInternalEdgeGrid).
     /// </summary>
     public static class GmshThreeBlockMesher
     {
@@ -48,10 +51,11 @@ namespace CaeMesh
             List<IntPtr>[] sideTags;
             List<double[]>[] sideXyz;
             double[][][] sideUv;
-            grid = Map(face, out sideTags, out sideXyz, out sideUv);
-            if (grid.NumberOfFoldedQuads > 0)
+            int numOfFoldedQuads;
+            grid = Map(face, out sideTags, out sideXyz, out sideUv, out numOfFoldedQuads);
+            if (numOfFoldedQuads > 0)
                 throw new CaeException("The three blocks of quads on Surface " + surfaceId + " fold: " +
-                                       grid.NumberOfFoldedQuads + " of its " + grid.Quads.Length +
+                                       numOfFoldedQuads + " of its " + grid.Quads.Length +
                                        " quads are inverted.");
             return Replace(surfaceId, grid, sideTags, sideUv, quads);
         }
@@ -65,29 +69,31 @@ namespace CaeMesh
         {
             reason = null;
             int surfaceId = face.FaceId;
+            int numOfSides = face.NumberOfSides;
             List<IntPtr>[] sideTags;
             List<double[]>[] sideXyz;
             double[][][] sideUv;
             ThreeBlockGrid grid;
+            int numOfMappedFoldedQuads;
             try
             {
-                grid = Map(face, out sideTags, out sideXyz, out sideUv);
+                grid = Map(face, out sideTags, out sideXyz, out sideUv, out numOfMappedFoldedQuads);
             }
             catch (CaeException ex)
             {
                 reason = GmshLensMesher.ToReason(ex.Message);
                 return false;
             }
-            if (grid.NumberOfFoldedQuads > 0)
+            if (numOfMappedFoldedQuads > 0)
             {
-                reason = grid.NumberOfFoldedQuads + " of the " + grid.Quads.Length + " quads of its grid fold";
+                reason = numOfMappedFoldedQuads + " of the " + grid.Quads.Length + " quads of its grid fold";
                 return false;
             }
             // The inner nodes are keyed by negative tags, which no node of gmsh carries
             IntPtr[] nodeTags = new IntPtr[grid.NumberOfBoundaryNodes + grid.InnerUv.Length];
             Dictionary<IntPtr, double[]> tagXyz = new Dictionary<IntPtr, double[]>();
             Dictionary<IntPtr, double[]> tagUv = new Dictionary<IntPtr, double[]>();
-            for (int k = 0; k < 3; k++)
+            for (int k = 0; k < numOfSides; k++)
             {
                 for (int i = 0; i < sideTags[k].Count - 1; i++)
                 {
@@ -120,7 +126,13 @@ namespace CaeMesh
                          ", below " + Math.Round(minAllowedScaledJacobian, 3);
                 return false;
             }
-            Replace(surfaceId, grid, sideTags, sideUv, quads);
+            IntPtr[] boundaryNodeTags = GetBoundaryNodeTags(grid, sideTags);
+            int[][] gridQuads = grid.Quads;
+            double[][] innerUv = grid.InnerUv;
+            double[][] innerXyz = grid.InnerXyz;
+            if (!GmshInternalEdgeGrid.TryFollow(surfaceId, ref boundaryNodeTags, ref gridQuads, ref innerUv, ref innerXyz,
+                                                out reason)) return false;
+            ReplaceSurfaceMesh(surfaceId, boundaryNodeTags, GetLoopUv(grid, sideUv), gridQuads, innerUv, innerXyz, quads);
             return true;
         }
         /// <summary>
@@ -131,9 +143,10 @@ namespace CaeMesh
         private static double GetMinAllowedScaledJacobian(List<double[]>[] sideXyz)
         {
             double minAllowedScaledJacobian = SubmapFaceDetector.MinScaledJacobian;
-            for (int k = 0; k < 3; k++)
+            int numOfSides = sideXyz.Length;
+            for (int k = 0; k < numOfSides; k++)
             {
-                List<double[]> previousSide = sideXyz[(k + 2) % 3];
+                List<double[]> previousSide = sideXyz[(k + numOfSides - 1) % numOfSides];
                 double[] corner = sideXyz[k][0];
                 double[] next = sideXyz[k][1];
                 double[] previous = previousSide[previousSide.Count - 2];
@@ -155,30 +168,52 @@ namespace CaeMesh
         }
         /// <summary>
         /// The grid of the face on the nodes of its edges, and the tags, coordinates and parameters of the nodes of
-        /// every side from its corner to the next one.
+        /// every side from its corner to the next one. The grid of a curved surface is smoothed on the surface itself,
+        /// and the number of its folded quads is the one it has there, in space (GmshQuadSurface.SmoothGrid); on a
+        /// plane the one of the mapping.
         /// </summary>
         private static ThreeBlockGrid Map(TransfiniteFace face, out List<IntPtr>[] sideTags,
-                                          out List<double[]>[] sideXyz, out double[][][] sideUv)
+                                          out List<double[]>[] sideXyz, out double[][][] sideUv,
+                                          out int numOfFoldedQuads)
         {
             int surfaceId = face.FaceId;
-            sideTags = new List<IntPtr>[3];
-            sideXyz = new List<double[]>[3];
-            for (int k = 0; k < 3; k++)
-                GetSideNodes(surfaceId, face.CornerNodeIds[k], face.CornerNodeIds[(k + 1) % 3], face.SideEdgeIds[k],
-                             out sideTags[k], out sideXyz[k]);
+            int numOfSides = face.NumberOfSides;
+            sideTags = new List<IntPtr>[numOfSides];
+            sideXyz = new List<double[]>[numOfSides];
+            for (int k = 0; k < numOfSides; k++)
+                GetSideNodes(surfaceId, face.CornerNodeIds[k], face.CornerNodeIds[(k + 1) % numOfSides],
+                             face.SideEdgeIds[k], out sideTags[k], out sideXyz[k]);
             int[] sideCounts = sideTags.Select(tags => tags.Count - 1).ToArray();
-            if (!TransfiniteSideTriple.AreCountsValid(sideCounts))
+            if (numOfSides != 4 && !TransfiniteSideTriple.AreCountsValid(sideCounts))
                 throw new CaeException("The sides of Surface " + surfaceId + " carry " + string.Join(", ", sideCounts) +
-                                       " elements, which three blocks of quads cannot fill.");
-            sideUv = new double[3][][];
-            for (int k = 0; k < 3; k++) sideUv[k] = GetParametricCoordinates(surfaceId, sideXyz[k]);
+                                       " elements, which " + numOfSides + " blocks of quads cannot fill.");
+            sideUv = new double[numOfSides][][];
+            for (int k = 0; k < numOfSides; k++) sideUv[k] = GetParametricCoordinates(surfaceId, sideXyz[k]);
             //
-            return ThreeBlockMapping.Map(sideUv, sideXyz.Select(xyz => xyz.ToArray()).ToArray(), uv =>
+            Func<double[], double[]> evaluate = uv =>
             {
                 double[] coor;
                 Gmsh.Model.GetValue(2, surfaceId, uv, out coor);
                 return coor;
-            });
+            };
+            double[][][] sideXyzArrays = sideXyz.Select(xyz => xyz.ToArray()).ToArray();
+            ThreeBlockGrid grid = numOfSides == 4 ? FourSidedMapping.Map(sideUv, sideXyzArrays, evaluate) :
+                                                    ThreeBlockMapping.Map(sideUv, sideXyzArrays, evaluate);
+            double[][] boundaryXyz = new double[grid.NumberOfBoundaryNodes][];
+            double[][] boundaryUv = new double[grid.NumberOfBoundaryNodes][];
+            for (int k = 0; k < numOfSides; k++)
+            {
+                for (int i = 0; i < sideCounts[k]; i++)
+                {
+                    boundaryXyz[grid.GetBoundaryNodeId(k, i)] = sideXyz[k][i];
+                    boundaryUv[grid.GetBoundaryNodeId(k, i)] = sideUv[k][i];
+                }
+            }
+            numOfFoldedQuads = grid.NumberOfFoldedQuads;
+            double minScaledJacobian = 0;
+            GmshQuadSurface.SmoothGrid(surfaceId, boundaryXyz, boundaryUv, grid.InnerXyz, grid.InnerUv, grid.Quads, null,
+                                       ref numOfFoldedQuads, ref minScaledJacobian);
+            return grid;
         }
         /// <summary>
         /// Replaces what gmsh meshed on the surface by the grid, and returns the gmsh tags of the nodes of the grid.
@@ -186,14 +221,22 @@ namespace CaeMesh
         private static IntPtr[] Replace(int surfaceId, ThreeBlockGrid grid, List<IntPtr>[] sideTags,
                                         double[][][] sideUv, bool quads)
         {
-            int[] sideCounts = sideTags.Select(tags => tags.Count - 1).ToArray();
+            return ReplaceSurfaceMesh(surfaceId, GetBoundaryNodeTags(grid, sideTags), GetLoopUv(grid, sideUv), grid.Quads,
+                                      grid.InnerUv, grid.InnerXyz, quads);
+        }
+        private static IntPtr[] GetBoundaryNodeTags(ThreeBlockGrid grid, List<IntPtr>[] sideTags)
+        {
             IntPtr[] boundaryNodeTags = new IntPtr[grid.NumberOfBoundaryNodes];
-            for (int k = 0; k < 3; k++)
+            for (int k = 0; k < sideTags.Length; k++)
             {
-                for (int i = 0; i < sideCounts[k]; i++) boundaryNodeTags[grid.GetBoundaryNodeId(k, i)] = sideTags[k][i];
+                for (int i = 0; i < sideTags[k].Count - 1; i++)
+                    boundaryNodeTags[grid.GetBoundaryNodeId(k, i)] = sideTags[k][i];
             }
-            double[][] loopUv = Enumerable.Range(0, 3).SelectMany(k => sideUv[k].Take(sideCounts[k])).ToArray();
-            return ReplaceSurfaceMesh(surfaceId, boundaryNodeTags, loopUv, grid.Quads, grid.InnerUv, grid.InnerXyz, quads);
+            return boundaryNodeTags;
+        }
+        private static double[][] GetLoopUv(ThreeBlockGrid grid, double[][][] sideUv)
+        {
+            return Enumerable.Range(0, sideUv.Length).SelectMany(k => sideUv[k].Take(sideUv[k].Length - 1)).ToArray();
         }
         /// <summary>
         /// Replaces what gmsh meshed on the surface by the quads of a grid whose boundary nodes, in loop order, are the
@@ -367,13 +410,16 @@ namespace CaeMesh
                 if (numOfNodes == 0) continue;
                 for (int e = 0; e < elementTags[t].Length; e++)
                 {
+                    // A node of an edge inside the surface is not among its nodes
                     double[][] polygon = new double[numOfNodes][];
-                    for (int n = 0; n < numOfNodes; n++)
+                    for (int n = 0; n < numOfNodes && polygon != null; n++)
                     {
-                        int index = tagIndex[nodeTags[t][e * numOfNodes + n]];
-                        polygon[n] = new double[] { uv[2 * index], uv[2 * index + 1] };
+                        int index;
+                        if (tagIndex.TryGetValue(nodeTags[t][e * numOfNodes + n], out index))
+                            polygon[n] = new double[] { uv[2 * index], uv[2 * index + 1] };
+                        else polygon = null;
                     }
-                    signedArea += GetSignedArea(polygon);
+                    if (polygon != null) signedArea += GetSignedArea(polygon);
                 }
             }
             return signedArea < 0 ? -1 : 1;

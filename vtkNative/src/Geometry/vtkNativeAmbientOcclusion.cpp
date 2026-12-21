@@ -16,8 +16,10 @@
 // discards the fragments at the far depth.
 #include "vtkNativeView.h"
 #include "vtkNativeError.h"
+#include "vtkNativeOcclusionPass.h"
 
 #include <vtkActorCollection.h>
+#include <vtkBoundingBox.h>
 #include <vtkCamera.h>
 #include <vtkCameraPass.h>
 #include <vtkDepthPeelingPass.h>
@@ -140,7 +142,7 @@ namespace vtkn
         vtkSmartPointer<vtkRenderPass> opaqueStep = opaquePass;
         if (ambientOcclusion)
         {
-            basePass.Occlusion = vtkSmartPointer<vtkSSAOPass>::New();
+            basePass.Occlusion = vtkSmartPointer<OcclusionPass>::New();
             basePass.Occlusion->SetDelegatePass(opaquePass);
             basePass.Occlusion->SetBlur(true);
             opaqueStep = basePass.Occlusion;
@@ -187,9 +189,12 @@ namespace vtkn
     }
 
     // The edge lines of the parts are translucent always, and blended in the order of their actors they look the
-    // same as sorted, so only a translucent face asks for the sorting
+    // same as sorted, so only a translucent face asks for the sorting. The tint of a selection lies on the faces it
+    // marks and blends the same unsorted
     bool View::HasTranslucentFaces()
     {
+        std::set<vtkActor*> selectionTints;
+        for (const auto& selected : SelectedParts) selectionTints.insert(selected->GetGeometry());
         vtkActorCollection* actors = Renderer->GetActors();
         vtkCollectionSimpleIterator iterator;
         actors->InitTraversal(iterator);
@@ -199,6 +204,7 @@ namespace vtkn
             if (!actor->GetVisibility() || actor->GetMapper() == nullptr) continue;
             if (actor->GetProperty()->GetRepresentation() != VTK_SURFACE) continue;
             if (actor->GetProperty()->GetOpacity() >= 1) continue;
+            if (selectionTints.count(actor) > 0) continue;
             //
             vtkPolyData* polyData = vtkPolyData::SafeDownCast(actor->GetMapper()->GetInputDataObject(0, 0));
             if (polyData == nullptr || polyData->GetNumberOfPolys() > 0 || polyData->GetNumberOfStrips() > 0)
@@ -289,12 +295,20 @@ namespace vtkn
         UpdateBasePass();
     }
 
-    // The sampling radius is relative to the size of the visible model
+    // The sampling radius is relative to the size of the visible parts. The symbols keep their size on the screen,
+    // so in the world they grow as the view zooms out, and with them the radius would change with the zoom
     void View::UpdateAmbientOcclusionRadius()
     {
         if (!AmbientOcclusion || SsaoPass == nullptr) return;
+        vtkBoundingBox partBounds;
+        for (const auto& entry : Parts)
+        {
+            vtkActor* geometry = entry.second->GetGeometry();
+            if (geometry->GetVisibility()) partBounds.AddBounds(geometry->GetBounds());
+        }
         double bounds[6];
-        Renderer->ComputeVisiblePropBounds(bounds);
+        if (partBounds.IsValid()) partBounds.GetBounds(bounds);
+        else Renderer->ComputeVisiblePropBounds(bounds);
         if (bounds[0] > bounds[1]) return;
         double dx = bounds[1] - bounds[0];
         double dy = bounds[3] - bounds[2];

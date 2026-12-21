@@ -29,6 +29,14 @@ namespace CaeMesh
     {
         // Variables
         internal const double _cornerAngleToleranceDeg = 0.1;
+        private const double _maxDegenerateLength = 1E-9;
+        /// <summary>
+        /// The most sides of a face laid as that many blocks of quads around one inner node: seven blocks meet there
+        /// at 51 degrees, and eight sides give no single numbers for their inner lines.
+        /// </summary>
+        public const int MaxNumOfFanSides = 7;
+        // The shortest inner line of a face of five or six sides, as a share of the mean length of its sides
+        private const double _minFanLineShare = 0.1;
         private const double _maxInteriorAngleDifferenceDeg = 30;
         private const int _foldCheckDivisions = 16;
         private const double _heightFieldMinCosine = 0.05;
@@ -38,9 +46,18 @@ namespace CaeMesh
         public static TransfiniteFace[] Detect(FeMesh mesh, BasePart part, TransfiniteThreeSidedEnum threeSided,
                                                bool fourSided, double transfiniteAngleDeg)
         {
+            return Detect(mesh, part, threeSided, fourSided, transfiniteAngleDeg, false);
+        }
+        /// <summary>
+        /// Detect with the faces of five to MaxNumOfFanSides sides as well, for a mesher that lays them as that many
+        /// blocks of quads around one inner node (ThreeBlockMapping), whatever the setting of the three-sided faces.
+        /// </summary>
+        public static TransfiniteFace[] Detect(FeMesh mesh, BasePart part, TransfiniteThreeSidedEnum threeSided,
+                                               bool fourSided, double transfiniteAngleDeg, bool moreSided)
+        {
             VisualizationData vis = part.Visualization;
             if (vis == null || vis.FaceCount == 0 || vis.FaceEdgeIds == null ||
-                (threeSided == TransfiniteThreeSidedEnum.No && !fourSided))
+                (threeSided == TransfiniteThreeSidedEnum.No && !fourSided && !moreSided))
                 return new TransfiniteFace[0];
             //
             Dictionary<int, int[]> edgeIdVertexIds = new Dictionary<int, int[]>();
@@ -48,16 +65,16 @@ namespace CaeMesh
             for (int i = 0; i < vis.FaceCount; i++)
             {
                 TransfiniteFace transfiniteFace = DetectFace(mesh, vis, i, threeSided, fourSided, transfiniteAngleDeg,
-                                                             edgeIdVertexIds);
+                                                             edgeIdVertexIds, moreSided);
                 if (transfiniteFace != null) transfiniteFaces.Add(transfiniteFace);
             }
             return transfiniteFaces.ToArray();
         }
         public static bool[] GetTransfiniteFaceFlags(FeMesh mesh, BasePart part, TransfiniteThreeSidedEnum threeSided,
-                                                     bool fourSided, double transfiniteAngleDeg)
+                                                     bool fourSided, double transfiniteAngleDeg, bool moreSided = false)
         {
             bool[] transfinite = new bool[part.Visualization.FaceCount];
-            foreach (var transfiniteFace in Detect(mesh, part, threeSided, fourSided, transfiniteAngleDeg))
+            foreach (var transfiniteFace in Detect(mesh, part, threeSided, fourSided, transfiniteAngleDeg, moreSided))
                 transfinite[transfiniteFace.FaceId] = true;
             return transfinite;
         }
@@ -88,9 +105,10 @@ namespace CaeMesh
         }
         private static TransfiniteFace DetectFace(FeMesh mesh, VisualizationData vis, int faceId,
                                                   TransfiniteThreeSidedEnum threeSided, bool fourSided,
-                                                  double transfiniteAngleDeg, Dictionary<int, int[]> edgeIdVertexIds)
+                                                  double transfiniteAngleDeg, Dictionary<int, int[]> edgeIdVertexIds,
+                                                  bool moreSided)
         {
-            int[] faceEdgeIds = vis.FaceEdgeIds[faceId];
+            int[] faceEdgeIds = GetBoundaryEdgeIds(vis, faceId);
             if (faceEdgeIds == null || faceEdgeIds.Length < 3) return null;
             //
             int[] loopEdgeIds;
@@ -109,8 +127,18 @@ namespace CaeMesh
                 if (IsReentrant(anglesDeg[k], transfiniteAngleDeg)) return null;
                 if (anglesDeg[k] <= maxCornerAngleDeg) corners.Add(k);
             }
+            bool fan = moreSided && corners.Count >= 5 && corners.Count <= MaxNumOfFanSides;
+            // The lines of a face laid around one inner node run across a side that bends into the face, as a fillet
+            // of a re-entrant corner does
+            if (fan)
+            {
+                double[] edgeTurnsDeg = SubmapFaceDetector.GetEdgeTurnsDeg(mesh, vis, faceId, loopVertexIds,
+                                                                           loopEdgeIds);
+                fan = edgeTurnsDeg != null &&
+                      edgeTurnsDeg.All(turnDeg => turnDeg >= -SubmapFaceDetector.StraightToleranceDeg);
+            }
             if (!((corners.Count == 4 && fourSided) ||
-                  (corners.Count == 3 && threeSided != TransfiniteThreeSidedEnum.No))) return null;
+                  (corners.Count == 3 && threeSided != TransfiniteThreeSidedEnum.No) || fan)) return null;
             //
             int sharpest = corners.OrderBy(k => anglesDeg[k]).First();
             foreach (var k in corners)
@@ -184,8 +212,15 @@ namespace CaeMesh
             if (numOfSides == 4)
                 return DoesTransfiniteGridFold(sides[0], sides[1], sides[2].Reverse().ToArray(),
                                                sides[3].Reverse().ToArray());
+            // A face of five or six sides whose lengths give no blocks is none, as one whose blocks fold
+            if (numOfSides > 4)
+            {
+                int[] fanCounts = GetFanSideCounts(sideLengths, numOfSides * _foldCheckDivisions);
+                return fanCounts == null ||
+                       DoesThreeBlockGridFold(mesh, vis, transfiniteFace.FaceId, polylines, sideLengths, fanCounts);
+            }
             if (!polarThreeSided)
-                return DoesThreeBlockGridFold(mesh, vis, transfiniteFace.FaceId, polylines, sideLengths);
+                return DoesThreeBlockGridFold(mesh, vis, transfiniteFace.FaceId, polylines, sideLengths, null);
             //
             int polar = transfiniteFace.GetPolarCornerIndex(sideLengths);
             double[][] collapsed = Enumerable.Repeat(sides[polar][0], m + 1).ToArray();
@@ -200,13 +235,14 @@ namespace CaeMesh
         /// the plane would not be the one on the surface.
         /// </summary>
         private static bool DoesThreeBlockGridFold(FeMesh mesh, VisualizationData vis, int faceId,
-                                                   List<double[]>[] polylines, double[] sideLengths)
+                                                   List<double[]>[] polylines, double[] sideLengths, int[] counts)
         {
-            int[] counts = GetThreeBlockSideCounts(sideLengths, 3 * _foldCheckDivisions);
+            int numOfSides = polylines.Length;
+            if (counts == null) counts = GetThreeBlockSideCounts(sideLengths, 3 * _foldCheckDivisions);
             if (counts == null) return false;
             //
-            double[][][] sideXyz = new double[3][][];
-            for (int k = 0; k < 3; k++)
+            double[][][] sideXyz = new double[numOfSides][][];
+            for (int k = 0; k < numOfSides; k++)
             {
                 double length;
                 sideXyz[k] = Resample(polylines[k], counts[k], out length);
@@ -216,7 +252,7 @@ namespace CaeMesh
             double[] normal = new double[3];
             double[] centre = new double[3];
             int numOfPoints = 0;
-            for (int k = 0; k < 3; k++)
+            for (int k = 0; k < numOfSides; k++)
             {
                 for (int i = 0; i < counts[k]; i++)
                 {
@@ -246,8 +282,8 @@ namespace CaeMesh
             double[] axis2 = new double[] { normal[1] * axis1[2] - normal[2] * axis1[1],
                                             normal[2] * axis1[0] - normal[0] * axis1[2],
                                             normal[0] * axis1[1] - normal[1] * axis1[0] };
-            double[][][] sideUv = new double[3][][];
-            for (int k = 0; k < 3; k++)
+            double[][][] sideUv = new double[numOfSides][][];
+            for (int k = 0; k < numOfSides; k++)
             {
                 sideUv[k] = sideXyz[k].Select(point =>
                 {
@@ -257,6 +293,41 @@ namespace CaeMesh
                 }).ToArray();
             }
             return ThreeBlockMapping.Map(sideUv, sideXyz, null).NumberOfFoldedQuads > 0;
+        }
+        /// <summary>
+        /// Numbers of elements on five or six sides that as many blocks of quads fill, about the given total: the
+        /// inner lines take the lengths the sides give them as TransfiniteSideTriple.GetInnerLineCounts gives their
+        /// numbers, each one element at least, and every side carries the two lines beside it. Null when the lengths
+        /// leave a line none, as a side longer than the two it shares its lines with would.
+        /// </summary>
+        private static int[] GetFanSideCounts(double[] sideLengths, int total)
+        {
+            int n = sideLengths.Length;
+            double sum = sideLengths.Sum();
+            if (!(sum > 0)) return null;
+            double[] lines = new double[n];
+            bool[] done = new bool[n];
+            for (int start = 0; start < n; start++)
+            {
+                if (done[start]) continue;
+                List<int> ring = new List<int>();
+                for (int k = start; !done[k]; k = (k + 2) % n)
+                {
+                    done[k] = true;
+                    ring.Add(k);
+                }
+                if (ring.Count % 2 == 0) return null;
+                double first = 0;
+                for (int m = 0; m < ring.Count; m++) first += (m % 2 == 0 ? 1 : -1) * sideLengths[(ring[m] + 1) % n];
+                lines[ring[0]] = 0.5 * first;
+                for (int m = 0; m + 1 < ring.Count; m++)
+                    lines[ring[m + 1]] = sideLengths[(ring[m] + 1) % n] - lines[ring[m]];
+            }
+            if (lines.Any(line => !(line > _minFanLineShare * sum / n))) return null;
+            int[] lineCounts = lines.Select(line => Math.Max(1, (int)Math.Round(total * line / sum))).ToArray();
+            int[] counts = new int[n];
+            for (int k = 0; k < n; k++) counts[k] = lineCounts[(k + n - 1) % n] + lineCounts[(k + 1) % n];
+            return counts;
         }
         /// <summary>
         /// Numbers of elements on the three sides in proportion to their lengths, about the given total, that three
@@ -423,6 +494,109 @@ namespace CaeMesh
                                             a[2] + f * (b[2] - a[2]) };
             }
             return samples;
+        }
+        /// <summary>
+        /// The edges of a face without those that lie inside it. The face meets such an edge from both sides, so its
+        /// cells run along the first segment of the edge both ways. It meets a seam from both sides as well, but a seam
+        /// joins two ends of the face - two of its boundary loops, a loop and a pole, or two poles, a pole being an
+        /// edge without length - or closes a face that has no boundary at all. So the edges met from both sides are
+        /// taken together where they share a vertex, and such a chain lies inside the face when it touches one loop or
+        /// pole at most and the face has a boundary. PrePoMax's topology does not list the edge of a pole, so on a
+        /// surface that can have one (CapFaceDetector.CanHavePole) such a chain may be a seam as well - that of a
+        /// dome, which ends at its pole, or that of a sphere with a hole, which runs from pole to pole - and a face
+        /// of such a surface keeps all its edges. The boundary loops of the face are made of the other edges, and a
+        /// structured grid is laid between them and then follows the edges inside (GmshInternalEdgeGrid).
+        /// </summary>
+        internal static int[] GetBoundaryEdgeIds(VisualizationData vis, int faceId)
+        {
+            int[] faceEdgeIds = vis.FaceEdgeIds[faceId];
+            if (faceEdgeIds == null || vis.CellIdsByFace == null || faceId >= vis.CellIdsByFace.Length ||
+                vis.EdgeCellIdsByEdge == null || vis.EdgeLengths == null || vis.FaceAreas == null ||
+                vis.FaceTypes == null || faceId >= vis.FaceTypes.Length ||
+                CapFaceDetector.CanHavePole(vis.FaceTypes[faceId])) return faceEdgeIds;
+            //
+            double minLength = _maxDegenerateLength * Math.Sqrt(Math.Max(0, vis.FaceAreas[faceId]));
+            HashSet<long> cellSegments = null;
+            List<int> insideEdgeIds = new List<int>();
+            List<int> endEdgeIds = new List<int>();
+            bool hasBoundary = false;
+            foreach (var edgeId in faceEdgeIds.Distinct())
+            {
+                int[] edgeCellIds = vis.EdgeCellIdsByEdge[edgeId];
+                if (!(vis.EdgeLengths[edgeId] > minLength) || edgeCellIds == null || edgeCellIds.Length == 0)
+                {
+                    endEdgeIds.Add(edgeId);
+                    continue;
+                }
+                if (cellSegments == null)
+                {
+                    cellSegments = new HashSet<long>();
+                    foreach (var cellId in vis.CellIdsByFace[faceId])
+                    {
+                        int[] cell = vis.Cells[cellId];
+                        int numOfCorners = cell.Length == 6 ? 3 : cell.Length == 8 ? 4 : cell.Length;
+                        for (int c = 0; c < numOfCorners; c++)
+                            cellSegments.Add(((long)cell[c] << 32) | (uint)cell[(c + 1) % numOfCorners]);
+                    }
+                }
+                int[] edgeCell = vis.EdgeCells[edgeCellIds[0]];
+                int a = edgeCell[0];
+                int b = edgeCell[1];
+                if (cellSegments.Contains(((long)a << 32) | (uint)b) && cellSegments.Contains(((long)b << 32) | (uint)a))
+                    insideEdgeIds.Add(edgeId);
+                else
+                {
+                    endEdgeIds.Add(edgeId);
+                    hasBoundary = true;
+                }
+            }
+            if (insideEdgeIds.Count == 0 || !hasBoundary) return faceEdgeIds;
+            // The loops and poles by their vertices, and the chains of the edges met from both sides
+            Dictionary<int, int> endRoot = new Dictionary<int, int>();
+            Dictionary<int, int> chainRoot = new Dictionary<int, int>();
+            Dictionary<int, int[]> edgeIdVertexIds = new Dictionary<int, int[]>();
+            foreach (var edgeId in endEdgeIds.Concat(insideEdgeIds))
+            {
+                int[] vertexIds = vis.GetVertexNodeIdsForEdgeId(edgeId);
+                if (vertexIds == null || vertexIds.Length == 0) return faceEdgeIds;
+                edgeIdVertexIds[edgeId] = vertexIds;
+                Dictionary<int, int> root = insideEdgeIds.Contains(edgeId) ? chainRoot : endRoot;
+                foreach (var vertexId in vertexIds)
+                {
+                    if (!root.ContainsKey(vertexId)) root[vertexId] = vertexId;
+                }
+                for (int k = 1; k < vertexIds.Length; k++) Unite(root, vertexIds[0], vertexIds[k]);
+            }
+            Dictionary<int, HashSet<int>> chainEnds = new Dictionary<int, HashSet<int>>();
+            foreach (var vertexId in chainRoot.Keys.ToArray())
+            {
+                int chain = Find(chainRoot, vertexId);
+                if (!chainEnds.ContainsKey(chain)) chainEnds[chain] = new HashSet<int>();
+                if (endRoot.ContainsKey(vertexId)) chainEnds[chain].Add(Find(endRoot, vertexId));
+            }
+            HashSet<int> internalEdgeIds = new HashSet<int>(insideEdgeIds.Where(edgeId =>
+                chainEnds[Find(chainRoot, edgeIdVertexIds[edgeId][0])].Count <= 1));
+            if (internalEdgeIds.Count == 0) return faceEdgeIds;
+            return faceEdgeIds.Where(edgeId => !internalEdgeIds.Contains(edgeId)).ToArray();
+        }
+        private static int Find(Dictionary<int, int> parent, int id)
+        {
+            while (parent[id] != id) id = parent[id] = parent[parent[id]];
+            return id;
+        }
+        private static void Unite(Dictionary<int, int> parent, int id1, int id2)
+        {
+            int root1 = Find(parent, id1);
+            int root2 = Find(parent, id2);
+            if (root1 != root2) parent[root1] = root2;
+        }
+        /// <summary>
+        /// Whether the face has an edge that lies inside it (GetBoundaryEdgeIds).
+        /// </summary>
+        public static bool HasInternalEdges(VisualizationData vis, int faceId)
+        {
+            int[] faceEdgeIds = vis.FaceEdgeIds[faceId];
+            return faceEdgeIds != null && GetBoundaryEdgeIds(vis, faceId).Length != faceEdgeIds.Length;
         }
         /// <summary>
         /// Orders the edges of a face head to tail into one loop. A face with a hole, an edge inside it, a closed

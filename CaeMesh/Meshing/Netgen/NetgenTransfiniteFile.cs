@@ -74,6 +74,7 @@ namespace CaeMesh
                 foreach (var face in TransfiniteFaceDetector.Detect(geometry, part, threeSided,
                                                                     fourSided, transfiniteAngleDeg))
                 {
+                    if (TransfiniteFaceDetector.HasInternalEdges(part.Visualization, face.FaceId)) continue;
                     // A face two solids share is meshed once
                     if (!faceIds.Add(faceKernelIds[FeMesh.GmshTopologyId(face.FaceId, part.PartId)])) continue;
                     //

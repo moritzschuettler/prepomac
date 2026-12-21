@@ -234,6 +234,8 @@ namespace APIs.Python
             types.Add("surface_type", typeof(FeSurfaceType));
             // Materials
             types.Add("hardening", typeof(PlasticHardening));
+            types.Add("model", typeof(HyperelasticModel));
+            types.Add("test", typeof(HyperelasticTestMode));
             // Material orientations
             types.Add("reference_axis", typeof(MaterialOrientationAxisEnum));
             // Composite failure
@@ -290,6 +292,8 @@ namespace APIs.Python
             types.Add("triangulation_mesher", typeof(QuadWildTriangulationMesherEnum));
             types.Add("flow_profile", typeof(QuadWildFlowProfileEnum));
             types.Add("boundary_layer", typeof(QuadWildBoundaryLayerEnum));
+            types.Add("add_shell_gmsh.boundary_layer", typeof(GmshBoundaryLayerEnum));
+            types.Add("replace_shell_gmsh.boundary_layer", typeof(GmshBoundaryLayerEnum));
             types.Add("add_sweep_mesh.algorithm_2d", typeof(SweepAlgorithmMesh2DEnum));
             types.Add("replace_sweep_mesh.algorithm_2d", typeof(SweepAlgorithmMesh2DEnum));
             types.Add("quad_wild_flow_profile", typeof(QuadWildFlowProfileEnum));
@@ -297,6 +301,7 @@ namespace APIs.Python
             types.Add("transfinite_three_sided", typeof(TransfiniteThreeSidedEnum));
             types.Add("nodes_to_keep", typeof(NodesToKeepEnum));
             types.Add("metric", typeof(ElementQualityMetricEnum));
+            types.Add("element_shapes", typeof(ElementShapeEnum));
             // Analyses and results
             types.Add("fem_solver", typeof(FEMSolverEnum));
             types.Add("interpolator_type", typeof(InterpolatorEnum));

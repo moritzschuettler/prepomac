@@ -22,6 +22,7 @@ namespace vtkControl
         private vtkMaxExtreemeNode _minNode;
         private vtkMaxExtreemeNode _maxNode;
         private ResultFieldExchangeData _resultField;
+        private ResultFieldExchangeData _blendedResultField;
 
 
         // Properties
@@ -44,6 +45,110 @@ namespace vtkControl
             }
             // Complete result components used by transformed actor copies
             _resultField = nodes?.ResultField;
+        }
+        private vtkMaxActorAnimationData()
+        {
+        }
+
+
+        // Static methods
+        // The frame between two frames, weighted toward the second; written into the arrays of the previous blended
+        // frame when they fit. Its extreme nodes are the nearer frame's nodes with the blended extreme values
+        public static vtkMaxActorAnimationData Blend(vtkMaxActorAnimationData first, vtkMaxActorAnimationData second,
+                                                     float weight, vtkMaxActorAnimationData previous)
+        {
+            vtkMaxActorAnimationData blended = previous ?? new vtkMaxActorAnimationData();
+            blended._coordinates = Blend(first._coordinates, second._coordinates, weight, blended._coordinates);
+            blended._values = Blend(first._values, second._values, weight, blended._values);
+            ResultFieldExchangeData resultField = Blend(first._resultField, second._resultField, weight,
+                                                        blended._blendedResultField);
+            if (resultField != first._resultField && resultField != second._resultField)
+                blended._blendedResultField = resultField;
+            blended._resultField = resultField;
+            blended._minNode = Blend(first._minNode, second._minNode, weight);
+            blended._maxNode = Blend(first._maxNode, second._maxNode, weight);
+            return blended;
+        }
+        // Nodes with the same ids at two frames, weighted toward the second
+        public static NodesExchangeData Blend(NodesExchangeData first, NodesExchangeData second, float weight)
+        {
+            if (first == null || second == null) return weight < 0.5f ? first : second;
+            NodesExchangeData blended = new NodesExchangeData();
+            blended.Ids = first.Ids;
+            blended.FlatCoor = Blend(first.FlatCoor, second.FlatCoor, weight, null);
+            blended.Values = Blend(first.Values, second.Values, weight, null);
+            if (first.Coor != null && second.Coor != null && first.Coor.Length == second.Coor.Length)
+            {
+                blended.Coor = new double[first.Coor.Length][];
+                for (int i = 0; i < first.Coor.Length; i++)
+                {
+                    double[] firstCoor = first.Coor[i];
+                    double[] secondCoor = second.Coor[i];
+                    if (firstCoor == null || secondCoor == null || firstCoor.Length != secondCoor.Length)
+                    {
+                        blended.Coor[i] = weight < 0.5f ? firstCoor : secondCoor;
+                        continue;
+                    }
+                    double[] coor = new double[firstCoor.Length];
+                    for (int j = 0; j < coor.Length; j++) coor[j] = (1 - weight) * firstCoor[j] + weight * secondCoor[j];
+                    blended.Coor[i] = coor;
+                }
+            }
+            else blended.Coor = weight < 0.5f ? first.Coor : second.Coor;
+            return blended;
+        }
+        private static float[] Blend(float[] first, float[] second, float weight, float[] reused)
+        {
+            if (first == null && second == null) return null;
+            float[] nearer = weight < 0.5f ? first ?? second : second ?? first;
+            float[] blended = reused != null && reused.Length == nearer.Length ? reused : new float[nearer.Length];
+            if (first == null || second == null || first.Length != second.Length)
+            {
+                Array.Copy(nearer, blended, nearer.Length);
+                return blended;
+            }
+            float firstWeight = 1 - weight;
+            for (int i = 0; i < blended.Length; i++) blended[i] = firstWeight * first[i] + weight * second[i];
+            return blended;
+        }
+        private static ResultFieldExchangeData Blend(ResultFieldExchangeData first, ResultFieldExchangeData second,
+                                                     float weight, ResultFieldExchangeData reused)
+        {
+            if (first == null || second == null) return weight < 0.5f ? first : second;
+            if (first.Type != second.Type || first.ValueMode != second.ValueMode ||
+                first.ComponentIndex != second.ComponentIndex || first.ScaleFactor != second.ScaleFactor)
+                return weight < 0.5f ? first : second;
+            //
+            ResultFieldExchangeData blended = reused ?? new ResultFieldExchangeData();
+            blended.Type = first.Type;
+            blended.ValueMode = first.ValueMode;
+            blended.ComponentIndex = first.ComponentIndex;
+            blended.ScaleFactor = first.ScaleFactor;
+            blended.ComponentValues = Blend(first.ComponentValues, second.ComponentValues, weight,
+                                            blended.ComponentValues);
+            blended.ImaginaryComponentValues = Blend(first.ImaginaryComponentValues, second.ImaginaryComponentValues,
+                                                     weight, blended.ImaginaryComponentValues);
+            return blended;
+        }
+        private static float[][] Blend(float[][] first, float[][] second, float weight, float[][] reused)
+        {
+            if (first == null || second == null || first.Length != second.Length) return null;
+            float[][] blended = reused != null && reused.Length == first.Length ? reused : new float[first.Length][];
+            for (int i = 0; i < first.Length; i++) blended[i] = Blend(first[i], second[i], weight, blended[i]);
+            return blended;
+        }
+        private static vtkMaxExtreemeNode Blend(vtkMaxExtreemeNode first, vtkMaxExtreemeNode second, float weight)
+        {
+            if (first == null || second == null) return weight < 0.5f ? first : second;
+            vtkMaxExtreemeNode nearer = weight < 0.5f ? first : second;
+            double[] coordinates = nearer.Coor;
+            if (first.Id == second.Id && first.Coor != null && second.Coor != null)
+            {
+                coordinates = new double[first.Coor.Length];
+                for (int i = 0; i < coordinates.Length; i++)
+                    coordinates[i] = (1 - weight) * first.Coor[i] + weight * second.Coor[i];
+            }
+            return new vtkMaxExtreemeNode(nearer.Id, coordinates, (1 - weight) * first.Value + weight * second.Value);
         }
 
 

@@ -48,6 +48,9 @@ namespace vtkControl
         protected List<vtkMaxActor> _copies;
         protected vtkMaxActorAnimationData[] _animationData;
         protected int _animationFrameNumber;
+        protected int _animationNextFrameNumber;
+        protected float _animationFrameWeight;
+        protected vtkMaxActorAnimationData _blendedAnimationData;
         protected ResultFieldExchangeData _geometryResultField;
         protected double[] _resultFieldTransformation;
         //
@@ -178,6 +181,9 @@ namespace vtkControl
             _copies = new List<vtkMaxActor>();
             _animationData = null;
             _animationFrameNumber = -1;
+            _animationNextFrameNumber = -1;
+            _animationFrameWeight = 0;
+            _blendedAnimationData = null;
             _geometryResultField = null;
             _resultFieldTransformation = ResultFieldExchangeData.IdentityTransformation();
             //
@@ -266,6 +272,9 @@ namespace vtkControl
             _values = sourceActor._values;
             _animationData = sourceActor._animationData;
             _animationFrameNumber = sourceActor._animationFrameNumber;
+            _animationNextFrameNumber = sourceActor._animationNextFrameNumber;
+            _animationFrameWeight = sourceActor._animationFrameWeight;
+            _blendedAnimationData = sourceActor._blendedAnimationData;
             _pickable = false;
             // Volume grid - a copy takes the one of the source part
             if (sourceActor.VolumeGridAvailable)
@@ -652,6 +661,9 @@ namespace vtkControl
         public double InitializeAnimation(vtkMaxActorData data)
         {
             _animationFrameNumber = -1;
+            _animationNextFrameNumber = -1;
+            _animationFrameWeight = 0;
+            _blendedAnimationData = null;
             if (data.Geometry.NodesAnimation == null)
             {
                 _animationData = null;
@@ -688,8 +700,37 @@ namespace vtkControl
             if (_animationData == null || frameNumber < 0 || frameNumber >= _animationData.Length)
                 throw new Exception("The animation frame cannot be set.");
             //
-            vtkMaxActorAnimationData animationData = _animationData[frameNumber];
             _animationFrameNumber = frameNumber;
+            _animationNextFrameNumber = frameNumber;
+            _animationFrameWeight = 0;
+            ApplyAnimationFrameData(_animationData[frameNumber]);
+        }
+        public void SetAnimationFrame(int frameNumber, int nextFrameNumber, float weight)
+        {
+            if (weight <= 0 || nextFrameNumber == frameNumber)
+            {
+                SetAnimationFrame(frameNumber);
+                return;
+            }
+            if (weight >= 1)
+            {
+                SetAnimationFrame(nextFrameNumber);
+                return;
+            }
+            if (_animationData == null || frameNumber < 0 || frameNumber >= _animationData.Length ||
+                nextFrameNumber < 0 || nextFrameNumber >= _animationData.Length)
+                throw new Exception("The animation frame cannot be set.");
+            //
+            _blendedAnimationData = vtkMaxActorAnimationData.Blend(_animationData[frameNumber],
+                                                                   _animationData[nextFrameNumber], weight,
+                                                                   _blendedAnimationData);
+            _animationFrameNumber = frameNumber;
+            _animationNextFrameNumber = nextFrameNumber;
+            _animationFrameWeight = weight;
+            ApplyAnimationFrameData(_blendedAnimationData);
+        }
+        private void ApplyAnimationFrameData(vtkMaxActorAnimationData animationData)
+        {
             _geometryResultField = animationData.ResultField;
             _resultFieldTransformation = ResultFieldExchangeData.IdentityTransformation();
             if (animationData.Values != null) _values = animationData.Values;
@@ -698,6 +739,7 @@ namespace vtkControl
         }
         private vtkMaxActorAnimationData GetCurrentFrame()
         {
+            if (_animationFrameWeight > 0 && _blendedAnimationData != null) return _blendedAnimationData;
             if (_animationData == null || _animationFrameNumber < 0 || _animationFrameNumber >= _animationData.Length)
                 return null;
             return _animationData[_animationFrameNumber];
@@ -748,7 +790,7 @@ namespace vtkControl
             if (!_volumeGridAvailable || _partNodeIds == null) return false;
             if (_partNodeIdSet == null) _partNodeIdSet = new HashSet<int>(_partNodeIds);
             if (!_partNodeIdSet.Contains(nodeId)) return false;
-            NodesExchangeData nodes = GetAnimationNodes(_animationFrameNumber, new int[] { nodeId });
+            NodesExchangeData nodes = GetDisplayedAnimationNodes(new int[] { nodeId });
             if (nodes == null) return false;
             coordinates = new double[] { nodes.FlatCoor[0], nodes.FlatCoor[1], nodes.FlatCoor[2] };
             if (nodes.Values != null && nodes.Values.Length > 0) value = nodes.Values[0];
@@ -761,6 +803,15 @@ namespace vtkControl
             NodesExchangeData nodes = _animationNodesProvider(_name, frameNumber, nodeIds);
             if (nodes == null || nodes.FlatCoor == null || nodes.FlatCoor.Length != 3 * nodeIds.Length) return null;
             return nodes;
+        }
+        // The nodes of the part at the displayed frame, which may lie between two frames
+        internal NodesExchangeData GetDisplayedAnimationNodes(int[] nodeIds)
+        {
+            NodesExchangeData nodes = GetAnimationNodes(_animationFrameNumber, nodeIds);
+            if (nodes == null || _animationFrameWeight <= 0) return nodes;
+            NodesExchangeData nextNodes = GetAnimationNodes(_animationNextFrameNumber, nodeIds);
+            if (nextNodes == null) return nodes;
+            return vtkMaxActorAnimationData.Blend(nodes, nextNodes, _animationFrameWeight);
         }
         // The anchor of an annotation that follows the animation: the cell of the part's volume grid that holds the
         // point, or of its surface when it has no volume grid, with the weights of its points

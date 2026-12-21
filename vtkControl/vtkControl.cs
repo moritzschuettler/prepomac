@@ -101,6 +101,7 @@ namespace vtkControl
         //
         private Dictionary<string, vtkMaxActor> _actors;
         private List<vtkMaxActor> _selectedActors;
+        private Dictionary<string, vtkMaxActor> _actorsHiddenUnderHighlight;
         private Dictionary<string, vtkMaxActor> _overlayActors;
         private Dictionary<string, vtkMaxActor> _animationActors;
         private Dictionary<int, vtkMaxActor> _animationNodeActors;
@@ -110,8 +111,11 @@ namespace vtkControl
         private Dictionary<string, double> _measurementArrowSymbolSizes;
         private vtkMaxAnimationFrameData _animationFrameData;
         private int _currentAnimationFrameNumber;
+        private int _currentAnimationNextFrameNumber;
+        private float _currentAnimationFrameWeight;
         private Color _primaryHighlightColor;
         private Color _secondaryHighlightColor;
+        private bool _selectionGlow;
         private double _maxSymbolSize;
         private bool _drawSymbolEdges;
         //
@@ -318,7 +322,7 @@ namespace vtkControl
         // Callbacks                                                                                                                
         public Func<string, string> Controller_GetAnnotationText;
         public Func<string, string> Controller_GetSectionViewHatchGroup;
-        public Action<int, bool> Controller_AnimationFrameChanged;
+        public Action<double, bool> Controller_AnimationFrameChanged;
         public Func<string, int, NodesExchangeData> Controller_GetAnimationLocatorNodes;
         public Func<string, int, PartExchangeData> Controller_GetVolumeGridData;
         public Func<string, int, int[], NodesExchangeData> Controller_GetAnimationNodes;
@@ -333,6 +337,7 @@ namespace vtkControl
         public Func<double[], int, int[], int[], vtkMaxActorData> Controller_GetGeometryVertexActorData;
         //
         public Action<MouseEventArgs, Keys, string[]> Controller_ActorsPicked;
+        public Func<MouseEventArgs, Keys, string, bool> Controller_SymbolPicked;
         public Action<MouseEventArgs, Keys, string, Rectangle> Form_WidgetPicked;
         public Action<bool, Rectangle, string, double, double> Form_EditLegendValue;
         public Action<vtkResultWidgetContextMenuTypeEnum, bool, System.Drawing.Point> Form_ShowResultWidgetContextMenu;
@@ -390,6 +395,7 @@ namespace vtkControl
             //
             _actors = new Dictionary<string, vtkMaxActor>();
             _selectedActors = new List<vtkMaxActor>();
+            _actorsHiddenUnderHighlight = new Dictionary<string, vtkMaxActor>();
             _overlayActors = new Dictionary<string, vtkMaxActor>();
             _animationActors = new Dictionary<string, vtkMaxActor>();
             _animationNodeActors = new Dictionary<int, vtkMaxActor>();
@@ -399,8 +405,11 @@ namespace vtkControl
             _measurementArrowSymbolSizes = new Dictionary<string, double>();
             _animationFrameData = null;
             _currentAnimationFrameNumber = -1;
-            _primaryHighlightColor = Color.Red;
+            _currentAnimationNextFrameNumber = -1;
+            _currentAnimationFrameWeight = 0;
+            _primaryHighlightColor = Color.DodgerBlue;
             _secondaryHighlightColor = Color.Violet;
+            _selectionGlow = true;
             _drawSymbolEdges = true;
             //
             _animating = false;
@@ -710,6 +719,8 @@ namespace vtkControl
             }
             else
             {
+                if (_selectBy == vtkSelectBy.Default &&
+                    PickSymbolWithNativeMirror(e, e.Location.X, e.Location.Y, _selectionDistance)) return;
                 string pickedActorName = NativeMirrorPickPoint(e.Location.X, e.Location.Y, out _, out _);
                 if (pickedActorName != null)
                 {
@@ -1283,18 +1294,19 @@ namespace vtkControl
         {
             AddSymbolActor(data, "sphere", symbolSize, VtkNativeSymbol.Sphere);
         }
-        public void AddCoordinateSystemSymbol(double[] origin, double[][] axisDirections, string[] labels,
+        public void AddCoordinateSystemSymbol(string name, double[] origin, double[][] axisDirections, string[] labels,
                                               double symbolSize, vtkRendererLayer layer)
         {
             if (symbolSize > _maxSymbolSize) _maxSymbolSize = symbolSize;
             //
-            AddNativeCoordinateSystemSymbol(origin, axisDirections, labels, symbolSize, layer, false);
+            AddNativeCoordinateSystemSymbol(name, origin, axisDirections, labels, symbolSize, layer, false);
         }
         public void AddMaterialAxesSymbol(double[] origin, double[][] axisDirections, string[] labels, double symbolSize)
         {
             if (symbolSize > _maxSymbolSize) _maxSymbolSize = symbolSize;
             //
-            AddNativeCoordinateSystemSymbol(origin, axisDirections, labels, symbolSize, vtkRendererLayer.Selection, true);
+            AddNativeCoordinateSystemSymbol(null, origin, axisDirections, labels, symbolSize,
+                                            vtkRendererLayer.Selection, true);
         }
         public void AddCaptionActor(string name, string caption, Color color, double[] position,
                                     double[] offsetVector, double fontScaleFactor, vtkRendererLayer layer)
@@ -1703,9 +1715,17 @@ namespace vtkControl
         private PartExchangeData GetVolumeGridData(string sourceName)
         {
             if (Controller_GetVolumeGridData == null) return null;
-            // An animated part is built for the displayed frame
-            int frameNumber = _animationActors.ContainsKey(sourceName) ? _currentAnimationFrameNumber : -1;
-            return Controller_GetVolumeGridData(sourceName, frameNumber);
+            if (!_animationActors.ContainsKey(sourceName)) return Controller_GetVolumeGridData(sourceName, -1);
+            // An animated part is built for the displayed frame, which may lie between two frames
+            PartExchangeData data = Controller_GetVolumeGridData(sourceName, _currentAnimationFrameNumber);
+            if (data == null || data.Nodes == null || _currentAnimationFrameWeight <= 0) return data;
+            PartExchangeData nextData = Controller_GetVolumeGridData(sourceName, _currentAnimationNextFrameNumber);
+            if (nextData == null || nextData.Nodes == null) return data;
+            //
+            PartExchangeData blendedData = new PartExchangeData();
+            blendedData.Cells = data.Cells;
+            blendedData.Nodes = vtkMaxActorAnimationData.Blend(data.Nodes, nextData.Nodes, _currentAnimationFrameWeight);
+            return blendedData;
         }
         private void AddActorGeometry(vtkMaxActor actor, vtkRendererLayer layer)
         {
@@ -2463,6 +2483,10 @@ namespace vtkControl
         {
             _statusBlockWidget.SetNumberFormat(numberFormat);
         }
+        public void SetStatusBlockDateTimeFormat(string dateFormat, string timeFormat, IFormatProvider formatProvider)
+        {
+            _statusBlockWidget.SetDateTimeFormat(dateFormat, timeFormat, formatProvider);
+        }
         public void DrawStatusBlockBackground(bool drawBackground)
         {
             _statusBlockWidget.SetBackgroundColor(1, 1, 1);
@@ -2539,6 +2563,13 @@ namespace vtkControl
             //
             RunNative("SetHighlightColor",
                            () => _nativeMirror.SetHighlightColors(primaryHighlightColor, secondaryHighlightColor));
+            RenderScene();
+        }
+        public void SetSelectionGlow(bool selectionGlow)
+        {
+            _selectionGlow = selectionGlow;
+            //
+            RunNative("SetSelectionGlow", () => _nativeMirror.SetSelectionGlow(selectionGlow));
             RenderScene();
         }
         public void SetMouseHighlightColor(Color mouseHighlightColor)
@@ -3052,6 +3083,8 @@ namespace vtkControl
             AddActorGeometry(actor, data.Layer);
             _animationActors.Add(actor.Name, actor);
             _currentAnimationFrameNumber = 0;
+            _currentAnimationNextFrameNumber = 0;
+            _currentAnimationFrameWeight = 0;
             int[] animationNodeIds = registerNodeIds
                 ? data.PartNodeIds ?? data.Geometry.Nodes.Ids
                 : null;
@@ -3203,7 +3236,8 @@ namespace vtkControl
         {
             minNode = null;
             maxNode = null;
-            if (_currentAnimationFrameNumber != 0 || _animationActors.Count == 0) return false;
+            if (_currentAnimationFrameNumber != 0 || _currentAnimationFrameWeight > 0 || _animationActors.Count == 0)
+                return false;
             //
             int frameCount = int.MaxValue;
             foreach (vtkMaxActor actor in _animationActors.Values)
@@ -3380,20 +3414,49 @@ namespace vtkControl
             return transformations;
         }
         //
-        public void SetAnimationFrame(int frameNumber, bool scalarRangeFromAllFrames)
+        // The frame position is the frame number with the weight of the next frame as its fraction
+        private void GetAnimationFrames(double framePosition, out int frameNumber, out int nextFrameNumber,
+                                        out float weight)
         {
+            int frameCount = _animationFrameData?.Time?.Length ?? 0;
+            frameNumber = (int)Math.Floor(framePosition);
+            weight = (float)(framePosition - frameNumber);
+            if (weight < 1E-6f) weight = 0;
+            else if (weight > 1 - 1E-6f)
+            {
+                frameNumber++;
+                weight = 0;
+            }
+            if (frameNumber < 0)
+            {
+                frameNumber = 0;
+                weight = 0;
+            }
+            else if (frameCount > 0 && frameNumber >= frameCount - 1)
+            {
+                frameNumber = Math.Min(frameNumber, frameCount - 1);
+                weight = 0;
+            }
+            nextFrameNumber = weight > 0 ? frameNumber + 1 : frameNumber;
+        }
+        public void SetAnimationFrame(double framePosition, bool scalarRangeFromAllFrames)
+        {
+            GetAnimationFrames(framePosition, out int frameNumber, out int nextFrameNumber, out float weight);
             _animationFrameData.UseAllFrameData = scalarRangeFromAllFrames;
             //
             if (_statusBlockWidget != null && _animationFrameData != null)
             {
-                _statusBlockWidget.StepNumber = _animationFrameData.StepId[frameNumber];
-                if (_animationFrameData.ModeNumber != null && _animationFrameData.ModeNumber[frameNumber] >= 0)
-                    _statusBlockWidget.IncrementNumber = _animationFrameData.ModeNumber[frameNumber];
+                int nearerFrameNumber = weight < 0.5f ? frameNumber : nextFrameNumber;
+                _statusBlockWidget.StepNumber = _animationFrameData.StepId[nearerFrameNumber];
+                if (_animationFrameData.ModeNumber != null && _animationFrameData.ModeNumber[nearerFrameNumber] >= 0)
+                    _statusBlockWidget.IncrementNumber = _animationFrameData.ModeNumber[nearerFrameNumber];
                 else
-                    _statusBlockWidget.IncrementNumber = _animationFrameData.StepIncrementId[frameNumber];
-                _statusBlockWidget.NodalDiameter = _animationFrameData.NodalDiameter?[frameNumber] ?? -1;
-                _statusBlockWidget.AnalysisTime = _animationFrameData.Time[frameNumber];
-                _statusBlockWidget.AnimationScaleFactor = _animationFrameData.ScaleFactor[frameNumber];
+                    _statusBlockWidget.IncrementNumber = _animationFrameData.StepIncrementId[nearerFrameNumber];
+                _statusBlockWidget.NodalDiameter = _animationFrameData.NodalDiameter?[nearerFrameNumber] ?? -1;
+                _statusBlockWidget.AnalysisTime = (1 - weight) * _animationFrameData.Time[frameNumber] +
+                                                  weight * _animationFrameData.Time[nextFrameNumber];
+                _statusBlockWidget.AnimationScaleFactor = (1 - weight) * _animationFrameData.ScaleFactor[frameNumber] +
+                                                          weight * _animationFrameData.ScaleFactor[nextFrameNumber];
                 _statusBlockWidget.AnimationType = _animationFrameData.AnimationType;
             }
             //
@@ -3409,9 +3472,12 @@ namespace vtkControl
             bool applyTransforms = _transforms.Count > 0;
             if (applyTransforms) RemoveTransformedActors();
             //
-            foreach (vtkMaxActor actor in _animationActors.Values) actor.SetAnimationFrame(frameNumber);
-            RunNative("SetAnimationFrame", () => _nativeMirror.SetAnimationFrame(frameNumber));
+            foreach (vtkMaxActor actor in _animationActors.Values)
+                actor.SetAnimationFrame(frameNumber, nextFrameNumber, weight);
+            RunNative("SetAnimationFrame", () => _nativeMirror.SetAnimationFrame(frameNumber, nextFrameNumber, weight));
             _currentAnimationFrameNumber = frameNumber;
+            _currentAnimationNextFrameNumber = nextFrameNumber;
+            _currentAnimationFrameWeight = weight;
             //
             if (applyTransforms) ApplyTransforms();
             //
@@ -3423,7 +3489,7 @@ namespace vtkControl
             UpdateScalarFormatting();
             //
             bool initializeArrowAnchors = _animationArrowAnchorRequests.Count > 0;
-            Controller_AnimationFrameChanged?.Invoke(frameNumber, initializeArrowAnchors);
+            Controller_AnimationFrameChanged?.Invoke(frameNumber + weight, initializeArrowAnchors);
             UpdateAnimatedArrowWidgetAnchors();
             //
             UpdateFollowerView();
@@ -3438,11 +3504,9 @@ namespace vtkControl
             return false;
         }
         //
-        public void SaveAnimationAsAVI(string fileName, int[] firstLastFrame, int step, int fps, bool scalarRangeFromAllFrames,
-                                       bool swing, bool encoderOptions)
+        public void SaveAnimationAsAVI(string fileName, double[] framePositions, int fps, bool scalarRangeFromAllFrames,
+                                       bool encoderOptions)
         {
-            if (step < 1) step = 1;
-            //
             if (System.IO.File.Exists(fileName))
             {
                 if (CaeGlobals.Tools.IsFileLocked(fileName))
@@ -3453,15 +3517,12 @@ namespace vtkControl
             }
             //
             if (_nativeMirror == null) return;
-            SaveNativeAnimationAsAVI(fileName, firstLastFrame, step, fps, scalarRangeFromAllFrames, swing, encoderOptions);
+            SaveNativeAnimationAsAVI(fileName, framePositions, fps, scalarRangeFromAllFrames, encoderOptions);
         }
-        public void SaveAnimationAsImages(string fileName, int[] firstLastFrame, int step, bool scalarRangeFromAllFrames, bool swing)
+        public void SaveAnimationAsImages(string fileName, double[] framePositions, bool scalarRangeFromAllFrames)
         {
-            if (step < 1) step = 1;
-
-            int count = 0;
-            for (int i = firstLastFrame[0]; i <= firstLastFrame[1]; i += step) count++;
-            if (swing) for (int i = firstLastFrame[1]; i >= firstLastFrame[0]; i -= step) count++;
+            int count = framePositions.Length;
+            if (count == 0) return;
 
             // create file names
             string[] fileNames = new string[count];
@@ -3484,19 +3545,10 @@ namespace vtkControl
             }
 
             if (_nativeMirror == null) return;
-            count = 0;
-            for (int i = firstLastFrame[0]; i <= firstLastFrame[1]; i += step)
+            for (int i = 0; i < count; i++)
             {
-                SetAnimationFrame(i, scalarRangeFromAllFrames);
-                _nativeMirror.WritePng(fileNames[count++], 1);
-            }
-            if (swing)
-            {
-                for (int i = firstLastFrame[1]; i >= firstLastFrame[0]; i -= step)
-                {
-                    SetAnimationFrame(i, scalarRangeFromAllFrames);
-                    _nativeMirror.WritePng(fileNames[count++], 1);
-                }
+                SetAnimationFrame(framePositions[i], scalarRangeFromAllFrames);
+                _nativeMirror.WritePng(fileNames[i], 1);
             }
         }
         public void RenderToPNG(string fileName)
@@ -3529,6 +3581,8 @@ namespace vtkControl
             _animationActors.Clear();
             _animationNodeActors.Clear();
             _currentAnimationFrameNumber = -1;
+            _currentAnimationNextFrameNumber = -1;
+            _currentAnimationFrameWeight = 0;
             _animationArrowAnchors.Clear();
             _animationArrowAnchorRequests.Clear();
             _animationFrameData = new vtkMaxAnimationFrameData();
@@ -3576,8 +3630,64 @@ namespace vtkControl
             //
             _selectedActors.Clear();
             ClearNative(VtkNativeClear.Selection);
+            ShowActorsHiddenUnderHighlight();
             //
             RenderScene();
+        }
+        // The see-through highlight of a boundary condition, a load or another item drawn as a colored face would
+        // blend with that face, so the face of the highlighted item is hidden until the selection is cleared
+        public void HideActorsUnderHighlight(string[] actorNamePrefixes)
+        {
+            HashSet<string> exactNames = new HashSet<string>(actorNamePrefixes);
+            string[] prefixesWithSeparator = new string[actorNamePrefixes.Length];
+            for (int i = 0; i < actorNamePrefixes.Length; i++)
+                prefixesWithSeparator[i] = actorNamePrefixes[i] + Globals.NameSeparator;
+            //
+            List<string> names = new List<string>();
+            foreach (var entry in _actors)
+            {
+                if (entry.Value.IsAPart || !entry.Value.VtkMaxActorVisible ||
+                    _actorsHiddenUnderHighlight.ContainsKey(entry.Key)) continue;
+                if (exactNames.Contains(entry.Key))
+                {
+                    names.Add(entry.Key);
+                    continue;
+                }
+                foreach (var prefix in prefixesWithSeparator)
+                {
+                    if (entry.Key.StartsWith(prefix, StringComparison.Ordinal))
+                    {
+                        names.Add(entry.Key);
+                        break;
+                    }
+                }
+            }
+            if (names.Count == 0) return;
+            //
+            foreach (var name in names)
+            {
+                _actorsHiddenUnderHighlight.Add(name, _actors[name]);
+                HideShowActor(_actors[name], false);
+            }
+            string[] nameArray = names.ToArray();
+            RunNative("HideActorsUnderHighlight", () => _nativeMirror.HideShowActors(nameArray, false));
+        }
+        private void ShowActorsHiddenUnderHighlight()
+        {
+            if (_actorsHiddenUnderHighlight.Count == 0) return;
+            //
+            List<string> names = new List<string>();
+            foreach (var entry in _actorsHiddenUnderHighlight)
+            {
+                // A removed actor may come back from the selection buffer and must come back visible
+                HideShowActor(entry.Value, true);
+                if (_actors.TryGetValue(entry.Key, out vtkMaxActor actor) && actor == entry.Value) names.Add(entry.Key);
+            }
+            _actorsHiddenUnderHighlight.Clear();
+            //
+            string[] nameArray = names.ToArray();
+            if (nameArray.Length > 0)
+                RunNative("ShowActorsHiddenUnderHighlight", () => _nativeMirror.HideShowActors(nameArray, true));
         }
         public void ClearCurrentMouseSelection()
         {
@@ -4411,6 +4521,7 @@ namespace vtkControl
                                               _ambientOcclusionKernelSize);
             // The colors are set once at start, before a native view exists
             _nativeMirror.SetHighlightColors(_primaryHighlightColor, _secondaryHighlightColor);
+            _nativeMirror.SetSelectionGlow(_selectionGlow);
         }
         // The parts only mode of the checks: the native view shows its base layer only, and without the scalar bar
         // and the widgets, unless every actor of the geometry area is to be drawn
@@ -4490,13 +4601,17 @@ namespace vtkControl
             if (_nativeMirror == null || (_nativeAreas & VtkNativeArea.Selection) == 0) return;
             MouseEventArgs mea = new MouseEventArgs(MouseButtons.Left, clicks, x1, y1, 0);
             string[] pickedActorNames;
-            if (_selectBy == vtkSelectBy.Off) return;
+            if (_selectBy == vtkSelectBy.Off)
+            {
+                if (!boxSelection) PickSymbolWithNativeMirror(mea, x1, y1, _selectionDistance);
+            }
             else if (_selectBy == vtkSelectBy.Widget)
             {
                 if (clicks == 1) Form_CommitViewportEdit?.Invoke();
             }
             else if (_selectBy == vtkSelectBy.Default)
             {
+                if (!boxSelection && PickSymbolWithNativeMirror(mea, x1, y1, _selectionDistance)) return;
                 if (!boxSelection) pickedActorNames = new string[] { NativeMirrorPickPoint(x1, y1, out _, out _) };
                 else pickedActorNames = NativeMirrorPickArea(x1, y1, x2, y2, out _);
                 Controller_ActorsPicked?.Invoke(mea, ModifierKeys, pickedActorNames.ToArray());
@@ -4508,9 +4623,12 @@ namespace vtkControl
                 else if (Control.ModifierKeys == Keys.Shift) selectOperation = vtkSelectOperation.Add;
                 else if (Control.ModifierKeys == Keys.Control) selectOperation = vtkSelectOperation.Subtract;
                 else selectOperation = vtkSelectOperation.None;
-                bool completelyInside = x1 > x2;
+                // The box is dragged from the first point to the second one, while the highlight of the box is given the
+                // mouse first: a box dragged to the right takes what lies completely inside it in both
+                bool completelyInside = x1 < x2;
                 if (!boxSelection)
                 {
+                    if (PickSymbolWithNativeMirror(mea, x1, y1, 0)) return;
                     double[] direction;
                     double[] pickedPoint;
                     string pickedActorName = NativeMirrorPickPoint(x1, y1, out pickedPoint, out direction);
@@ -4527,6 +4645,14 @@ namespace vtkControl
                                                          selectOperation, pickedActorNames);
                 }
             }
+        }
+        // A symbol under the point is picked before the part behind it, when the item it is drawn for takes the pick.
+        // While a selection is being made the distance is 0: only a click on the symbol itself is taken from it
+        private bool PickSymbolWithNativeMirror(MouseEventArgs e, int x, int y, int selectionDistance)
+        {
+            if (Controller_SymbolPicked == null) return false;
+            string symbolName = _nativeMirror.PickSymbol(x, y, selectionDistance);
+            return symbolName != null && Controller_SymbolPicked(e, ModifierKeys, symbolName);
         }
         // The part under the point and the point on it; the selection distance applies to a pick by the user. On a
         // section view a part selection resolves the cut to its part, a node or element selection to the cut cells

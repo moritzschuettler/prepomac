@@ -67,7 +67,7 @@ namespace PrePoMax.Rpc
             //
             if (includeJournal)
                 WriteJournal(writer, journalFile, commands, controller.OpenedFileName,
-                             controller.Settings.General.NumOfSplitFaces, controller.Settings.GetWorkDirectory());
+                             controller.Settings.Meshing.NumOfSplitFaces, controller.Settings.GetWorkDirectory());
             writer.EndObject();
             return writer.ToString();
         }

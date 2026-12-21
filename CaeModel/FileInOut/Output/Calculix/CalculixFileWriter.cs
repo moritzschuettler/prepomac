@@ -49,23 +49,7 @@ namespace FileInOut.Output
             List<CalculixKeyword> keywords = GetAllKeywords(copy, convertPyramidsTo, deformations);
             // After the overrides, which are matched against the ASCII keywords shown in the keyword editor
             if (binaryResultsFile) SetBinaryResultsFile(keywords);
-            // Write file
-            StringBuilder sb = new StringBuilder();
-            foreach (var keyword in keywords)
-            {
-                WriteKeywordRecursively(sb, keyword);
-            }
-            // Write to file in multiple steps
-            int step = 10_000_000;
-            int upper;
-            using (StreamWriter sw = new StreamWriter(fileName, false))
-            {
-                for (int i = 0; i < sb.Length; i += step)
-                {
-                    upper = Math.Min(sb.Length - i, step);
-                    sw.Write(sb.ToString(i, upper));
-                }
-            }
+            KeywordDeckWriter.Write(fileName, keywords, ShortenLongNames);
         }
         static private void SetBinaryResultsFile(List<CalculixKeyword> keywords)
         {
@@ -103,19 +87,6 @@ namespace FileInOut.Output
                 CollectFieldOutputKeywords(keyword.Keywords, fieldOutputs);
             }
         }
-        static private void Clean(FeModel model)
-        {
-            foreach (var entry in model.Sections)
-            {
-                if (entry.Value is MassSection ms)
-                {
-                    if (ms is PointMassSection pms)
-                    {
-                        pms.ElementSetName = null;
-                    }
-                }
-            }
-        }
         static public void WriteMaterials(string fileName, FeModel model, string[] materialNames)
         {
             List<CalculixKeyword> keywords = new List<CalculixKeyword>();
@@ -127,13 +98,7 @@ namespace FileInOut.Output
             title = new CalTitle("Materials", "");
             keywords.Add(title);
             AppendMaterials(model, title, null, materialNames);
-            // Write file
-            StringBuilder sb = new StringBuilder();
-            foreach (var keyword in keywords)
-            {
-                WriteKeywordRecursively(sb, keyword);
-            }
-            File.WriteAllText(fileName, sb.ToString());
+            KeywordDeckWriter.Write(fileName, keywords, ShortenLongNames);
         }
         //
         static public List<CalculixKeyword> GetAllKeywords(FeModel model, ConvertPyramidsToEnum convertPyramidsTo,
@@ -203,7 +168,8 @@ namespace FileInOut.Output
                                                ref additionalSectionData, ref additionalBoundaryConditions,
                                                ref equationParameters);
                 // Prepare mass sections
-                GetMassSections(model, referencePoints, ref maxNodeId, ref maxElementId, ref additionalNodes,
+                Dictionary<MassSection, string> massElementSetNames = new Dictionary<MassSection, string>();
+                GetMassSections(model, referencePoints, massElementSetNames, ref maxNodeId, ref maxElementId, ref additionalNodes,
                                 ref additionalNodeSets, ref additionalElementKeywords, ref additionalElementSetNames,
                                 ref additionalSectionData, ref additionalBoundaryConditions, ref equationParameters);
                 // Prepare point springs
@@ -315,13 +281,9 @@ namespace FileInOut.Output
                 // Steps
                 title = new CalTitle("Steps", "");
                 keywords.Add(title);
-                AppendSteps(model, additionalBoundaryConditions, referencePoints, title);
+                AppendSteps(model, additionalBoundaryConditions, referencePoints, massElementSetNames, title);
                 //
                 return keywords;
-            }
-            catch (Exception ex)
-            {
-                throw ex;
             }
             finally
             {
@@ -329,8 +291,6 @@ namespace FileInOut.Output
                 model.Mesh.Surfaces = originalSurfaces;
                 //
                 foreach (var entry in replacedElements) model.Mesh.Elements[entry.Key] = entry.Value;
-                //
-                Clean(model);
             }
         }
         static private void GetPretensionLoads(FeModel model, out CaeGlobals.OrderedDictionary<string, List<PreTensionLoad>> preTensionLoads)
@@ -650,6 +610,7 @@ namespace FileInOut.Output
             return maxNodeId;
         }
         static private void GetMassSections(FeModel model, Dictionary<string, CalReferencePoint> referencePoints,
+                                            Dictionary<MassSection, string> massElementSetNames,
                                             ref int maxNodeId, ref int maxElementId, ref List<FeNode> additionalNodes,
                                             ref List<FeNodeSet> additionalNodeSets,
                                             ref List<CalElement> additionalElementKeywords,
@@ -719,7 +680,7 @@ namespace FileInOut.Output
                             model.Mesh.ElementSets.Add(elementSet.Name, elementSet);
                             additionalElementSetNames.Add(elementSet.Name);
                             //
-                            pms.ElementSetName = name;  // temporary storage
+                            massElementSetNames.Add(pms, name);
                         }
                         else if (pms.RegionType == RegionTypeEnum.ReferencePointName)
                         {
@@ -751,7 +712,7 @@ namespace FileInOut.Output
                             massSectionData = new MassSectionData("NID_" + nodeId, name, nodalMass);
                             additionalSectionData.Add(massSectionData);
                             // Add elements in sets
-                            pms.ElementSetName = name;  // temporary storage
+                            massElementSetNames.Add(pms, name);
                         }
                         else throw new NotSupportedException();
                     }
@@ -794,7 +755,7 @@ namespace FileInOut.Output
                         model.Mesh.ElementSets.Add(elementSet.Name, elementSet);
                         additionalElementSetNames.Add(elementSet.Name);
                         //
-                        dms.ElementSetName = name;  // temporary storage
+                        massElementSetNames.Add(dms, name);
                     }
                     else throw new NotSupportedException();
                 }
@@ -1587,6 +1548,194 @@ namespace FileInOut.Output
                 }
             }
         }
+        // The user keywords and the keyword overrides of the model after its materials are replaced by the given ones.
+        // Those inside a material move with it and those of a removed material are removed. A user keyword between the
+        // materials belongs to the material before it, unless it starts a material of its own
+        static public bool GetKeywordsForReplacedMaterials(FeModel model, IList<Material> materials,
+                                                           out CaeGlobals.OrderedDictionary<int[], CalculixUserKeyword> userKeywords,
+                                                           out List<CalculixKeywordOverride> keywordOverrides)
+        {
+            userKeywords = null;
+            keywordOverrides = null;
+            List<CalculixKeyword> keywords;
+            try
+            {
+                keywords = GetModelKeywords(model, ConvertPyramidsToEnum.Wedges, null, true);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+            CalTitle materialsTitle = keywords.OfType<CalTitle>().FirstOrDefault(title => title.Title == "Materials");
+            if (materialsTitle == null) return false;
+            int generatedMaterialsIndex = keywords.IndexOf(materialsTitle);
+            // AppendMaterials emits one keyword per model material (a placeholder when inactive), then the additional materials.
+            List<CalculixKeyword> oldMaterialKeywords = new List<CalculixKeyword>(materialsTitle.Keywords);
+            Dictionary<Material, CalculixKeyword> materialKeywords = new Dictionary<Material, CalculixKeyword>();
+            foreach (Material material in model.Materials.Values)
+                materialKeywords.Add(material, oldMaterialKeywords[materialKeywords.Count]);
+            //
+            List<CalculixKeyword> newMaterialKeywords = new List<CalculixKeyword>();
+            CalculixKeyword materialKeyword;
+            foreach (var material in materials)
+            {
+                if (materialKeywords.TryGetValue(material, out materialKeyword)) newMaterialKeywords.Add(materialKeyword);
+                else if (material.Active) newMaterialKeywords.Add(new CalMaterial(material));
+                else newMaterialKeywords.Add(new CalDeactivated(material.Name));
+            }
+            for (int i = materialKeywords.Count; i < oldMaterialKeywords.Count; i++) newMaterialKeywords.Add(oldMaterialKeywords[i]);
+            Dictionary<CalculixKeyword, int> newMaterialIndices = new Dictionary<CalculixKeyword, int>();
+            for (int i = 0; i < newMaterialKeywords.Count; i++) newMaterialIndices[newMaterialKeywords[i]] = i;
+            // Keyword overrides address the generated keywords
+            int newIndex;
+            int[] indices;
+            CalculixKeywordOverride movedOverride;
+            keywordOverrides = new List<CalculixKeywordOverride>();
+            if (model.CalculixKeywordOverrides != null)
+            {
+                foreach (var keywordOverride in model.CalculixKeywordOverrides)
+                {
+                    indices = keywordOverride?.Indices;
+                    if (indices == null || indices.Length < 2 || indices[0] != generatedMaterialsIndex ||
+                        indices[1] < 0 || indices[1] >= oldMaterialKeywords.Count)
+                    {
+                        keywordOverrides.Add(keywordOverride);
+                    }
+                    else if (newMaterialIndices.TryGetValue(oldMaterialKeywords[indices[1]], out newIndex))
+                    {
+                        if (newIndex == indices[1]) keywordOverrides.Add(keywordOverride);
+                        else
+                        {
+                            indices[1] = newIndex;
+                            movedOverride = new CalculixKeywordOverride(indices, keywordOverride.OriginalSignature);
+                            movedOverride.Data = keywordOverride.Data;
+                            movedOverride.Disabled = keywordOverride.Disabled;
+                            if (keywordOverride.IsSuppressed) movedOverride.Suppress();
+                            keywordOverrides.Add(movedOverride);
+                        }
+                    }
+                }
+            }
+            // User keywords address the generated keywords with the user keywords before them inserted
+            Dictionary<CalculixKeyword, CalculixUserKeyword> insertedUserKeywords =
+                new Dictionary<CalculixKeyword, CalculixUserKeyword>();
+            List<KeyValuePair<int[], CalculixUserKeyword>> otherUserKeywords =
+                new List<KeyValuePair<int[], CalculixUserKeyword>>();
+            Dictionary<int[], CalculixKeyword> heldMaterialOwners = new Dictionary<int[], CalculixKeyword>();
+            CalculixUserKeyword userKeywordClone;
+            if (model.CalculixUserKeywords != null)
+            {
+                foreach (var entry in model.CalculixUserKeywords)
+                {
+                    userKeywordClone = entry.Value.DeepClone();
+                    if (AddUserKeywordByIndices(keywords, entry.Key, userKeywordClone))
+                        insertedUserKeywords.Add(userKeywordClone, entry.Value);
+                    else
+                    {
+                        otherUserKeywords.Add(entry);
+                        // An edit inside a deactivated material (or a missing property) has no insertion position.
+                        // Capture its owner in the tree as it stands when the index path is read.
+                        indices = entry.Key;
+                        if (indices != null && indices.Length > 2 && indices[0] >= 0 && indices[0] < keywords.Count &&
+                            keywords[indices[0]] == materialsTitle && indices[1] >= 0 && indices[1] < materialsTitle.Keywords.Count)
+                        {
+                            materialKeyword = materialsTitle.Keywords[indices[1]];
+                            if (materialKeyword is CalMaterial || materialKeyword is CalDeactivated)
+                                heldMaterialOwners.Add(indices, materialKeyword);
+                        }
+                    }
+                }
+            }
+            //
+            List<CalculixKeyword> leadingKeywords = new List<CalculixKeyword>();
+            Dictionary<CalculixKeyword, List<CalculixKeyword>> materialPropertyKeywords =
+                new Dictionary<CalculixKeyword, List<CalculixKeyword>>();
+            Dictionary<CalculixKeyword, List<CalculixKeyword>> userMaterialKeywords =
+                new Dictionary<CalculixKeyword, List<CalculixKeyword>>();
+            CalculixKeyword currentMaterialKeyword = null;
+            bool userMaterialStarted = false;
+            foreach (var keyword in materialsTitle.Keywords)
+            {
+                if (keyword is CalMaterial || keyword is CalDeactivated)
+                {
+                    currentMaterialKeyword = keyword;
+                    userMaterialStarted = false;
+                    materialPropertyKeywords[keyword] = new List<CalculixKeyword>();
+                    userMaterialKeywords[keyword] = new List<CalculixKeyword>();
+                }
+                else if (currentMaterialKeyword == null) leadingKeywords.Add(keyword);
+                else
+                {
+                    if (keyword is CalculixUserKeyword userKeyword && StartsMaterial(userKeyword))
+                        userMaterialStarted = true;
+                    if (userMaterialStarted) userMaterialKeywords[currentMaterialKeyword].Add(keyword);
+                    else materialPropertyKeywords[currentMaterialKeyword].Add(keyword);
+                }
+            }
+            // The user materials after a removed material stay after the material before it
+            List<CalculixKeyword> lastKeptUserMaterialKeywords = leadingKeywords;
+            foreach (var keyword in oldMaterialKeywords)
+            {
+                if (newMaterialIndices.ContainsKey(keyword)) lastKeptUserMaterialKeywords = userMaterialKeywords[keyword];
+                else lastKeptUserMaterialKeywords.AddRange(userMaterialKeywords[keyword]);
+            }
+            //
+            materialsTitle.Keywords.Clear();
+            materialsTitle.Keywords.AddRange(leadingKeywords);
+            foreach (var keyword in newMaterialKeywords)
+            {
+                materialsTitle.Keywords.Add(keyword);
+                if (materialPropertyKeywords.ContainsKey(keyword))
+                {
+                    materialsTitle.Keywords.AddRange(materialPropertyKeywords[keyword]);
+                    materialsTitle.Keywords.AddRange(userMaterialKeywords[keyword]);
+                }
+            }
+            //
+            userKeywords = new CaeGlobals.OrderedDictionary<int[], CalculixUserKeyword>("User CalculiX keywords");
+            AddInsertedUserKeywords(keywords, new List<int>(), insertedUserKeywords, userKeywords);
+            foreach (var entry in otherUserKeywords)
+            {
+                indices = entry.Key;
+                if (heldMaterialOwners.TryGetValue(indices, out materialKeyword))
+                {
+                    newIndex = materialsTitle.Keywords.IndexOf(materialKeyword);
+                    if (newIndex < 0) continue;
+                    indices = (int[])indices.Clone();
+                    indices[0] = keywords.IndexOf(materialsTitle);
+                    indices[1] = newIndex;
+                }
+                userKeywords.Add(indices, entry.Value);
+            }
+            //
+            return true;
+        }
+        static private bool StartsMaterial(CalculixUserKeyword userKeyword)
+        {
+            if (userKeyword.Data == null) return false;
+            //
+            string trimmedLine;
+            foreach (var line in userKeyword.Data.Split(new string[] { "\r\n", "\n", "\r" }, StringSplitOptions.None))
+            {
+                trimmedLine = line.Trim();
+                if (trimmedLine.Length == 0 || trimmedLine.StartsWith("**")) continue;
+                return trimmedLine.StartsWith("*MATERIAL", StringComparison.OrdinalIgnoreCase);
+            }
+            return false;
+        }
+        static private void AddInsertedUserKeywords(List<CalculixKeyword> keywords, List<int> parentIndices,
+                                                    Dictionary<CalculixKeyword, CalculixUserKeyword> insertedUserKeywords,
+                                                    CaeGlobals.OrderedDictionary<int[], CalculixUserKeyword> userKeywords)
+        {
+            List<int> indices;
+            CalculixUserKeyword userKeyword;
+            for (int i = 0; i < keywords.Count; i++)
+            {
+                indices = new List<int>(parentIndices) { i };
+                if (insertedUserKeywords.TryGetValue(keywords[i], out userKeyword)) userKeywords.Add(indices.ToArray(), userKeyword);
+                AddInsertedUserKeywords(keywords[i].Keywords, indices, insertedUserKeywords, userKeywords);
+            }
+        }
         //
         static public string GetShortKeywordData(CalculixKeyword keyword, bool useHiding)
         {
@@ -1626,7 +1775,10 @@ namespace FileInOut.Output
         static private string GetKeywordsTextWithoutComments(CalculixKeyword parent)
         {
             StringBuilder sb = new StringBuilder();
-            foreach (var keyword in parent.Keywords) WriteKeywordRecursively(sb, keyword);
+            using (StringWriter writer = new StringWriter(sb))
+            {
+                KeywordDeckWriter.WriteKeywords(writer, parent.Keywords, ShortenLongNames);
+            }
             //
             StringBuilder withoutComments = new StringBuilder();
             foreach (var line in sb.ToString().Split(new string[] { Environment.NewLine }, StringSplitOptions.None))
@@ -1634,16 +1786,6 @@ namespace FileInOut.Output
                 if (!line.StartsWith("**")) withoutComments.AppendLine(line);
             }
             return withoutComments.ToString();
-        }
-        static private void WriteKeywordRecursively(StringBuilder sb, CalculixKeyword keyword)
-        {
-            sb.Append(ShortenLongNames(keyword.GetKeywordString()));
-            sb.Append(ShortenLongNames(keyword.GetDataString()));
-            //
-            foreach (var childKeyword in keyword.Keywords)
-            {
-                WriteKeywordRecursively(sb, childKeyword);
-            }
         }
         static private string ShortenLongNames(string text)
         {
@@ -2225,6 +2367,10 @@ namespace FileInOut.Output
                         {
                             calMaterial.AddKeyword(new CalElasticLamina(ela, material.TemperatureDependent));
                         }
+                        else if (property is Hyperelastic he)
+                        {
+                            calMaterial.AddKeyword(new CalHyperelastic(he, material.TemperatureDependent));
+                        }
                         else if (property is ElasticWithDensity ewd)
                         {
                             Density density = new Density(new double[][] { new double[] { ewd.Density.Value, 0 } });
@@ -2250,18 +2396,6 @@ namespace FileInOut.Output
                         else if (property is SpecificHeat sh)
                         {
                             calMaterial.AddKeyword(new CalSpecificHeat(sh, material.TemperatureDependent));
-                        }
-                        else if (property is Hyperelastic hyp)
-                        {
-                            calMaterial.AddKeyword(new CalHyperelastic(hyp));
-                        }
-                        else if (property is HyperelasticNeoHooke nh)
-                        {
-                            calMaterial.AddKeyword(new CalHyperelasticNeoHooke(nh));
-                        }
-                        else if (property is HyperelasticOgden ogd)
-                        {
-                            calMaterial.AddKeyword(new CalHyperelasticOgden(ogd));
                         }
                         else if (property is Hyperfoam hf)
                         {
@@ -2297,7 +2431,7 @@ namespace FileInOut.Output
                 else if (section is CompositeShellSection css)
                     AppendCompositeShellSection(model, css, elementOrientations, parent);
                 else if (section is ShellSection shs) AppendShellSection(model, shs, elementOrientations, parent);
-                else if (section is MembraneSection ms) parent.AddKeyword(new CalMembraneSection(ms));
+                else if (section is MembraneSection ms) AppendMembraneSection(model, ms, elementOrientations, parent);
                 else if (section is PointMassSection pms) { }
                 else if (section is DistributedMassSection dms) { }
                 else throw new NotSupportedException();
@@ -2337,6 +2471,41 @@ namespace FileInOut.Output
                 name = GetUniqueName(section.Name + "_No_Orientation", usedNames);
                 parent.AddKeyword(new CalElementSet(new FeElementSet(name, unorientedElementIds.ToArray())));
                 parent.AddKeyword(new CalShellSection(section, name, null));
+            }
+        }
+        static private void AppendMembraneSection(FeModel model, MembraneSection section,
+                                                  Dictionary<int, MaterialOrientation> elementOrientations,
+                                                  CalculixKeyword parent)
+        {
+            List<int> unorientedElementIds = null;
+            List<ShellOrientationGroup> groups = null;
+            if (elementOrientations.Count > 0)
+                groups = ShellOrientationGroup.Create(model, model.GetElementIdsOfRegion(section), elementOrientations,
+                                                      null, out unorientedElementIds);
+            //
+            if (groups == null || groups.Count == 0)
+            {
+                parent.AddKeyword(new CalMembraneSection(section));
+                return;
+            }
+            //
+            HashSet<string> usedNames = new HashSet<string>(model.Mesh.ElementSets.Keys, StringComparer.OrdinalIgnoreCase);
+            usedNames.UnionWith(model.Mesh.Parts.Keys);
+            string name;
+            double[][] axes;
+            for (int i = 0; i < groups.Count; i++)
+            {
+                name = GetUniqueName(section.Name + "_Orientation-" + (i + 1), usedNames);
+                axes = groups[i].GetAxes(0);
+                parent.AddKeyword(new CalElementSet(new FeElementSet(name, groups[i].ElementIds.ToArray())));
+                parent.AddKeyword(new CalOrientation(name, axes[0], axes[1]));
+                parent.AddKeyword(new CalMembraneSection(section, name, name));
+            }
+            if (unorientedElementIds.Count > 0)
+            {
+                name = GetUniqueName(section.Name + "_No_Orientation", usedNames);
+                parent.AddKeyword(new CalElementSet(new FeElementSet(name, unorientedElementIds.ToArray())));
+                parent.AddKeyword(new CalMembraneSection(section, name, null));
             }
         }
         // Each group of elements whose axes agree gets an orientation per distinct layer angle, turned about the shell
@@ -3006,7 +3175,8 @@ namespace FileInOut.Output
         }
         //
         static private void AppendSteps(FeModel model, List<BoundaryCondition> additionalBoundaryConditions,
-                                        Dictionary<string, CalReferencePoint> referencePoints, CalculixKeyword parent)
+                                        Dictionary<string, CalReferencePoint> referencePoints,
+                                        Dictionary<MassSection, string> massElementSetNames, CalculixKeyword parent)
         {
             CalTitle title;
             HashSet<Type> loadTypes = model.StepCollection.GetAllLoadTypes();
@@ -3220,7 +3390,7 @@ namespace FileInOut.Output
                 foreach (var loadEntry in step.Loads)
                 {
                     if (step.Active && loadEntry.Value.Active) AppendLoad(model, step, loadEntry.Value, referencePoints,
-                                                                          title);
+                                                                          massElementSetNames, title);
                     else title.AddKeyword(new CalDeactivated(loadEntry.Value.Name));
                 }
                 // Defined fields title
@@ -3345,19 +3515,50 @@ namespace FileInOut.Output
             if (calAdditionalBoundaryConditions.GetDataString().Length > 0) parent.AddKeyword(calAdditionalBoundaryConditions);
         }
         static private void AppendLoad(FeModel model, Step step, Load load, Dictionary<string, CalReferencePoint> referencePoints,
-                                       CalculixKeyword parent)
+                                       Dictionary<MassSection, string> massElementSetNames, CalculixKeyword parent)
         {
             ComplexLoadTypeEnum complexLoadType;
             if (load.Complex) complexLoadType = ComplexLoadTypeEnum.Real;
             else complexLoadType = ComplexLoadTypeEnum.None;
             //
-            AppendLoad(model, load, referencePoints, complexLoadType, parent);
+            AppendLoad(model, load, referencePoints, massElementSetNames, complexLoadType, parent);
             // Load case=2 - Imaginary component
             if (step is SteadyStateDynamicsStep && load.Complex && load.PhaseDeg.Value != 0)
-                AppendLoad(model, load, referencePoints, ComplexLoadTypeEnum.Imaginary, parent);
+                AppendLoad(model, load, referencePoints, massElementSetNames, ComplexLoadTypeEnum.Imaginary, parent);
+        }
+        // A whole model load is written on every part and, when it acts on a mass, on the mass elements of every mass
+        // section
+        static private string[] GetMassLoadRegionNames(FeModel model, Load load,
+                                                       Dictionary<MassSection, string> massElementSetNames,
+                                                       bool includeMassSections)
+        {
+            List<string> regionNames = new List<string>();
+            string elementSetName;
+            if (load.RegionType == RegionTypeEnum.WholeModel)
+            {
+                regionNames.AddRange(model.GetWholeModelPartNames());
+                if (includeMassSections)
+                {
+                    foreach (var entry in model.Sections)
+                    {
+                        if (entry.Value is MassSection massSection && massSection.Active &&
+                            massElementSetNames.TryGetValue(massSection, out elementSetName))
+                            regionNames.Add(elementSetName);
+                    }
+                }
+            }
+            else if (load.RegionType == RegionTypeEnum.MassSection)
+            {
+                massElementSetNames.TryGetValue((MassSection)model.Sections[load.RegionName], out elementSetName);
+                regionNames.Add(elementSetName);
+            }
+            else regionNames.Add(load.RegionName);
+            //
+            return regionNames.ToArray();
         }
         static private void AppendLoad(FeModel model, Load load, Dictionary<string, CalReferencePoint> referencePoints,
-                                       ComplexLoadTypeEnum complexLoadType, CalculixKeyword parent)
+                                       Dictionary<MassSection, string> massElementSetNames, ComplexLoadTypeEnum complexLoadType,
+                                       CalculixKeyword parent)
         {
             if (model.Mesh != null)
             {
@@ -3411,33 +3612,20 @@ namespace FileInOut.Output
                 }
                 else if (load is GravityLoad gl)
                 {
-                    MassSection massSection; 
-                    GravityLoad glClone = gl.DeepClone();
-                    if (gl.RegionType == RegionTypeEnum.MassSection)
-                    {
-                        massSection = (MassSection)model.Sections[glClone.RegionName];
-                        glClone.RegionName = massSection.ElementSetName;
-                    }
-                    //
-                    CalGravityLoad gLoad = new CalGravityLoad(glClone, complexLoadType);
+                    string[] regionNames = GetMassLoadRegionNames(model, gl, massElementSetNames, true);
+                    CalGravityLoad gLoad = new CalGravityLoad(gl, regionNames, complexLoadType);
                     parent.AddKeyword(gLoad);
                 }
                 else if (load is CentrifLoad cfl)
                 {
-                    MassSection massSection;
-                    CentrifLoad cflClone = cfl.DeepClone();
-                    if (cfl.RegionType == RegionTypeEnum.MassSection)
-                    {
-                        massSection = (MassSection)model.Sections[cflClone.RegionName];
-                        cflClone.RegionName = massSection.ElementSetName;
-                    }
-                    //
-                    CalCentrifLoad cLoad = new CalCentrifLoad(cflClone, complexLoadType);
+                    string[] regionNames = GetMassLoadRegionNames(model, cfl, massElementSetNames, true);
+                    CalCentrifLoad cLoad = new CalCentrifLoad(cfl, regionNames, complexLoadType);
                     parent.AddKeyword(cLoad);
                 }
                 else if (load is BodyForce bfl)
                 {
-                    CalBodyForce bForce = new CalBodyForce(model, bfl, complexLoadType);
+                    string[] regionNames = GetMassLoadRegionNames(model, bfl, massElementSetNames, false);
+                    CalBodyForce bForce = new CalBodyForce(model, bfl, regionNames, complexLoadType);
                     parent.AddKeyword(bForce);
                 }
                 else if (load is EdgeLoad edl)

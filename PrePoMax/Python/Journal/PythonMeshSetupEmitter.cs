@@ -103,8 +103,8 @@ namespace PrePoMax.Python.Journal
                     arguments.Add("transfinite_four_sided=" +
                                   PythonValueFormatter.Format(quadWild.TransfiniteFourSided));
                 bool structured = quadWild.IsTransfiniteThreeSided || quadWild.TransfiniteFourSided;
-                if (quadrangulated && structured && (replace || quadWild.TransfiniteAngleDeg != 135))
-                    arguments.Add("transfinite_angle_deg=" + PythonValueFormatter.Number(quadWild.TransfiniteAngleDeg));
+                if (quadrangulated && structured && (replace || quadWild.TransfiniteMinAngleDeg != 30))
+                    arguments.Add("transfinite_min_angle_deg=" + PythonValueFormatter.Number(quadWild.TransfiniteMinAngleDeg));
                 return "shell_quad_wild";
             }
             if (item is SweepMesh sweep)
@@ -145,8 +145,8 @@ namespace PrePoMax.Python.Journal
                 arguments.Add("recombine=" +
                               PythonValueFormatter.Format(transfinite.AlgorithmRecombine !=
                                                           GmshAlgorithmRecombineEnum.None));
-                arguments.Add("transfinite_angle_deg=" +
-                              PythonValueFormatter.Number(transfinite.TransfiniteAngleDeg));
+                arguments.Add("transfinite_min_angle_deg=" +
+                              PythonValueFormatter.Number(transfinite.TransfiniteMinAngleDeg));
                 arguments.Add("transfinite_three_sided=" +
                               PythonValueFormatter.Text(transfinite.TransfiniteThreeSided.ToString()));
                 return "transfinite_mesh";
@@ -156,6 +156,7 @@ namespace PrePoMax.Python.Journal
                 AddSurfaceGmshValues(arguments, shellGmsh);
                 arguments.Add("optimize_first_order_shell=" +
                               PythonValueFormatter.Text(shellGmsh.OptimizeFirstOrderShell.ToString()));
+                arguments.Add("boundary_layer=" + PythonValueFormatter.Text(shellGmsh.BoundaryLayer.ToString()));
                 // The angle and the size are written only while the item merges the faces, as the API takes them
                 arguments.Add("merge_faces=" + PythonValueFormatter.Format(shellGmsh.MergeFaces));
                 if (shellGmsh.MergeFaces)
@@ -173,7 +174,7 @@ namespace PrePoMax.Python.Journal
                 arguments.Add("transfinite_three_sided=" + PythonValueFormatter.Text(netgenMesh.TransfiniteThreeSided.ToString()));
                 arguments.Add("transfinite_four_sided=" + PythonValueFormatter.Format(netgenMesh.TransfiniteFourSided));
                 if (netgenMesh.IsTransfiniteThreeSided || netgenMesh.TransfiniteFourSided)
-                    arguments.Add("transfinite_angle_deg=" + PythonValueFormatter.Number(netgenMesh.TransfiniteAngleDeg));
+                    arguments.Add("transfinite_min_angle_deg=" + PythonValueFormatter.Number(netgenMesh.TransfiniteMinAngleDeg));
                 return "netgen_mesh";
             }
             if (item is TetrahedralGmsh tetrahedralGmsh)
@@ -227,7 +228,7 @@ namespace PrePoMax.Python.Journal
             if (submapped)
                 arguments.Add("transfinite_submapped=" + PythonValueFormatter.Format(item.TransfiniteSubmapped));
             if (item.IsTransfiniteThreeSided || item.TransfiniteFourSided || (submapped && item.TransfiniteSubmapped))
-                arguments.Add("transfinite_angle_deg=" + PythonValueFormatter.Number(item.TransfiniteAngleDeg));
+                arguments.Add("transfinite_min_angle_deg=" + PythonValueFormatter.Number(item.TransfiniteMinAngleDeg));
         }
         // Gmsh, Mmg and the local mesh size limits use the sizes in either mode, and the dialog sizes the Netgen
         // mesh by the factors only with the relative switch on in its advanced view, the only state in which the

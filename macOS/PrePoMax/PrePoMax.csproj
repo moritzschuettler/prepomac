@@ -4,7 +4,7 @@
     <AssemblyName>PrePoMax</AssemblyName>
     <RootNamespace>PrePoMax</RootNamespace>
     <OutputType>Exe</OutputType>
-    <AssemblyVersion>3.0.0</AssemblyVersion>
+    <AssemblyVersion>3.0.2</AssemblyVersion>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="$(RepoRoot)PrePoMax\Commands\0050_Model\02_Tools\CChangeElementOrder.cs" />
@@ -532,8 +532,6 @@
     <Compile Include="$(RepoRoot)PrePoMax\Forms\43_Section\ViewDistributedMassSection.cs" />
     <Compile Include="$(RepoRoot)PrePoMax\Forms\44_Constraint\ViewSurfaceSupport.cs" />
     <Compile Include="$(RepoRoot)PrePoMax\Forms\41_Material\ViewHyperelastic.cs" />
-    <Compile Include="$(RepoRoot)PrePoMax\Forms\41_Material\ViewHyperelasticNeoHooke.cs" />
-    <Compile Include="$(RepoRoot)PrePoMax\Forms\41_Material\ViewHyperelasticOgden.cs" />
     <Compile Include="$(RepoRoot)PrePoMax\Forms\41_Material\ViewHyperfoam.cs" />
     <Compile Include="$(RepoRoot)PrePoMax\Forms\43_Composite\FrmCompositeLayup.cs" />
     <Compile Include="$(RepoRoot)PrePoMax\Forms\43_Composite\FrmCreateCompositeLayup.cs" />
@@ -641,12 +639,9 @@
     <Compile Include="$(RepoRoot)PrePoMax\Forms\56_DefinedField\ViewDefinedTemperature.cs" />
     <Compile Include="$(RepoRoot)PrePoMax\Forms\61_Settings\ViewSolverSettings.cs" />
     <Compile Include="$(RepoRoot)PrePoMax\Forms\61_Settings\ViewColorSettings.cs" />
-    <Compile Include="$(RepoRoot)PrePoMax\Forms\61_Settings\ViewNumberFormatSettings.cs" />
     <Compile Include="$(RepoRoot)PrePoMax\Forms\61_Settings\ViewAnnotationSettings.cs" />
     <Compile Include="$(RepoRoot)PrePoMax\Forms\61_Settings\ViewMeshingSettings.cs" />
     <Compile Include="$(RepoRoot)PrePoMax\Forms\61_Settings\ViewUnitSystemlSettings.cs" />
-    <Compile Include="$(RepoRoot)PrePoMax\Forms\61_Settings\ViewStatusBlockSettings.cs" />
-    <Compile Include="$(RepoRoot)PrePoMax\Forms\61_Settings\ViewLegendSettings.cs" />
     <Compile Include="$(RepoRoot)PrePoMax\Annotations\MaxValueAnnotation.cs" />
     <Compile Include="$(RepoRoot)PrePoMax\Annotations\MinValueAnnotation.cs" />
     <Compile Include="$(RepoRoot)PrePoMax\Annotations\TextAnnotation.cs" />
@@ -806,7 +801,6 @@
     <Compile Include="$(RepoRoot)PrePoMax\Settings.cs" />
     <Compile Include="$(RepoRoot)PrePoMax\Settings\SolverSettings.cs" />
     <Compile Include="$(RepoRoot)PrePoMax\Settings\ColorSettings.cs" />
-    <Compile Include="$(RepoRoot)PrePoMax\Settings\NumberFormatSettings.cs" />
     <Compile Include="$(RepoRoot)PrePoMax\Settings\AnnotationSettings.cs" />
     <Compile Include="$(RepoRoot)PrePoMax\Settings\MeshingSettings.cs" />
     <Compile Include="$(RepoRoot)PrePoMax\Settings\UnitSystemSettings.cs" />
@@ -814,8 +808,6 @@
     <Compile Include="$(RepoRoot)PrePoMax\Settings\GraphicsSettings.cs" />
     <Compile Include="$(RepoRoot)PrePoMax\Settings\NavigationSettings.cs" />
     <Compile Include="$(RepoRoot)PrePoMax\Forms\61_Settings\IReset.cs" />
-    <Compile Include="$(RepoRoot)PrePoMax\Settings\StatusBlockSettings.cs" />
-    <Compile Include="$(RepoRoot)PrePoMax\Settings\LegendSettings.cs" />
     <Compile Include="$(RepoRoot)PrePoMax\Settings\SettingsContainer.cs" />
     <Compile Include="$(RepoRoot)PrePoMax\Settings\PreSettings.cs" />
     <Compile Include="$(RepoRoot)PrePoMax\Settings\PostSettings.cs" />
@@ -823,6 +815,18 @@
     <Compile Include="$(RepoRoot)PrePoMax\Enums\UpdateModelType.cs" />
     <Compile Include="$(RepoRoot)PrePoMax\Annotations\AnnotationContainer.cs" />
     <Compile Include="$(RepoRoot)PrePoMax\Properties\Settings.Designer.cs" />
+    <Compile Include="$(RepoRoot)PrePoMax\Commands\0030_Geometry\01_Part\CExtractSubPartsToParts.cs" />
+    <Compile Include="$(RepoRoot)PrePoMax\Commands\0030_Geometry\01_Part\CMoveShellFacesToSubPart.cs" />
+    <Compile Include="$(RepoRoot)PrePoMax\Commands\0030_Geometry\01_Part\CRenameShellSubPart.cs" />
+    <Compile Include="$(RepoRoot)PrePoMax\Commands\0061_Material\CSetMaterials.cs" />
+    <Compile Include="$(RepoRoot)PrePoMax\Forms\04_GeometryFeature\FrmMoveShellFaces.cs" />
+    <Compile Include="$(RepoRoot)PrePoMax\Forms\04_GeometryFeature\ViewMoveShellFaces.cs" />
+    <Compile Include="$(RepoRoot)PrePoMax\Forms\41_Material\DataPoints\HyperelasticDataPoint.cs" />
+    <Compile Include="$(RepoRoot)PrePoMax\Forms\61_Settings\ViewWidgetSettings.cs" />
+    <Compile Include="$(RepoRoot)PrePoMax\Forms\ForegroundWindowTools.cs" />
+    <Compile Include="$(RepoRoot)PrePoMax\Forms\IFormSymbolItemPick.cs" />
+    <Compile Include="$(RepoRoot)PrePoMax\Forms\SymbolItemPick.cs" />
+    <Compile Include="$(RepoRoot)PrePoMax\Settings\WidgetSettings.cs" />
     <Compile Include="Mac\**\*.cs" />
     <EmbeddedResource Include="$(RepoRoot)PrePoMax\Forms\00_Common\FileExporter\FrmExportFileWithProperties.resx" LogicalName="PrePoMax.Forms.FrmExportFileWithProperties.resources" />
     <EmbeddedResource Include="$(RepoRoot)PrePoMax\Forms\00_Common\FrmViewObjectProperties.resx" LogicalName="PrePoMax.Forms.FrmViewObjectProperties.resources" />
@@ -898,6 +902,7 @@
     <EmbeddedResource Include="$(RepoRoot)PrePoMax\Forms\FrmPythonStop.resx" LogicalName="PrePoMax.Forms.FrmPythonStop.resources" />
     <EmbeddedResource Include="$(RepoRoot)PrePoMax\Properties\Resources.resx" LogicalName="PrePoMax.Properties.Resources.resources" />
     <EmbeddedResource Include="$(RepoRoot)PrePoMax\Forms\00_Common\FrmSelectItemSet.resx" LogicalName="PrePoMax.FrmSelectItemSet.resources" />
+    <EmbeddedResource Include="$(RepoRoot)PrePoMax\Forms\04_GeometryFeature\FrmMoveShellFaces.resx" LogicalName="PrePoMax.Forms.FrmMoveShellFaces.resources" />
   </ItemGroup>
   <!-- The CAD and Netgen mesher process (macOS build of NetGenMesher, see Native/NetGenMesher) -->
   <!-- The Mmg remeshers, built once from the upstream sources (see Native/Mmg) -->
@@ -922,7 +927,7 @@
     <None Include="..\Native\NetGenMesher\build\NetGenMesher" CopyToOutputDirectory="PreserveNewest" Link="Meshers\Netgen\NetGenMesher" />
     <None Include="PrePoMax.com" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\Native\Gmsh\build\libgmsh.4.13.0.dylib" Condition="'$(NativeLibExtension)' == 'dylib'" CopyToOutputDirectory="PreserveNewest" Link="libgmsh.4.13.dylib" />
-    <None Include="..\Native\bin\libWin32Compat.$(NativeLibExtension);..\Native\bin\libkernel32.dll.$(NativeLibExtension);..\Native\bin\libuser32.dll.$(NativeLibExtension);..\Native\bin\libuser32.$(NativeLibExtension);..\Native\bin\libgdi32.dll.$(NativeLibExtension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\Native\bin\libWin32Compat.$(NativeLibExtension);..\Native\bin\libkernel32.dll.$(NativeLibExtension);..\Native\bin\libuser32.dll.$(NativeLibExtension);..\Native\bin\libuser32.$(NativeLibExtension);..\Native\bin\libgdi32.dll.$(NativeLibExtension);..\Native\bin\libdwmapi.dll.$(NativeLibExtension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\Native\Mmg\build\bin\mmgs_O3" CopyToOutputDirectory="PreserveNewest" Link="Meshers\Mmg\mmgs" />
     <None Include="..\Native\Mmg\build\bin\mmg3d_O3" CopyToOutputDirectory="PreserveNewest" Link="Meshers\Mmg\mmg3d" />
   </ItemGroup>

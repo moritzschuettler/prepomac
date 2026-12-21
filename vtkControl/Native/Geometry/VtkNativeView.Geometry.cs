@@ -153,8 +153,8 @@ namespace vtkControl.Native
             return hasRange == 0 ? null : range;
         }
         //
-        public void SetSectionViewData(string name, VtkNativeMeshData volumeGrid, float[] values, Color sectionColor,
-                                       int hatchIndex, bool hasVolumeCells)
+        public void SetSectionViewData(string name, VtkNativeMeshData volumeGrid, float[] values, float[] cellValues,
+                                       Color sectionColor, int hatchIndex, bool hasVolumeCells)
         {
             if (name == null) throw new ArgumentNullException("name");
             double[] color = new double[] { sectionColor.R / 255d, sectionColor.G / 255d, sectionColor.B / 255d,
@@ -169,6 +169,9 @@ namespace vtkControl.Native
                     VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_set_section_view_data(handle, VtkNativeLibrary.ToUtf8(name),
                                                                                              gridPointer, values,
                                                                                              values == null ? 0 : values.Length,
+                                                                                             cellValues,
+                                                                                             cellValues == null ? 0 :
+                                                                                             cellValues.Length,
                                                                                              color, hatchIndex,
                                                                                              hasVolumeCells ? 1 : 0));
                 }
@@ -260,6 +263,11 @@ namespace vtkControl.Native
         public void SetAnimationFrame(int frameNumber)
         {
             VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_set_animation_frame(Handle(), frameNumber));
+        }
+        public void SetAnimationFrame(int frameNumber, int nextFrameNumber, double weight)
+        {
+            VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_set_blended_animation_frame(Handle(), frameNumber,
+                                                                                         nextFrameNumber, weight));
         }
         //
         public double[] GetBounds()
@@ -354,8 +362,8 @@ namespace vtkControl.Native
                                                                           positions.Length, VtkNativeLibrary.ToUtf8List(labels),
                                                                           rgb, fontSize, (int)layer));
         }
-        public void AddCoordinateSystemSymbol(double[] origin, double[][] axisDirections, string[] labels, double symbolSize,
-                                              VtkNativeLayer layer, bool materialAxes)
+        public void AddCoordinateSystemSymbol(string name, double[] origin, double[][] axisDirections, string[] labels,
+                                              double symbolSize, VtkNativeLayer layer, bool materialAxes)
         {
             if (origin == null || origin.Length != 3) throw new ArgumentException("The origin needs 3 values.", "origin");
             if (axisDirections == null || axisDirections.Length != 3)
@@ -363,8 +371,10 @@ namespace vtkControl.Native
             if (labels == null || labels.Length != 3) throw new ArgumentException("There must be 3 labels.", "labels");
             double[] directions = new double[9];
             for (int i = 0; i < 3; i++) Array.Copy(axisDirections[i], 0, directions, 3 * i, 3);
-            VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_add_coordinate_system_symbol(Handle(), origin, directions,
-                                                                                            VtkNativeLibrary.ToUtf8List(labels),
+            byte[] nameBytes = VtkNativeLibrary.ToUtf8(name ?? "");
+            byte[] labelBytes = VtkNativeLibrary.ToUtf8List(labels);
+            VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_add_coordinate_system_symbol(Handle(), nameBytes, origin,
+                                                                                            directions, labelBytes,
                                                                                             symbolSize, (int)layer,
                                                                                             materialAxes ? 1 : 0));
         }
@@ -403,6 +413,10 @@ namespace vtkControl.Native
             double[] primaryRgb = new double[] { primary.R / 255d, primary.G / 255d, primary.B / 255d };
             double[] secondaryRgb = new double[] { secondary.R / 255d, secondary.G / 255d, secondary.B / 255d };
             VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_set_highlight_colors(Handle(), primaryRgb, secondaryRgb));
+        }
+        public void SetSelectionGlow(bool enabled)
+        {
+            VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_set_selection_glow(Handle(), enabled ? 1 : 0));
         }
         //
         public void AddPartActor(string name, VtkNativePartStyle style, VtkNativeMeshData geometry,

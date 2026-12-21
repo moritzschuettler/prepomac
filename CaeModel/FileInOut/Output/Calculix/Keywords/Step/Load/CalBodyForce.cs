@@ -25,6 +25,7 @@ namespace FileInOut.Output.Calculix
         [PmxKey(2)] private double[] _uniformForce;
         [PmxKey(3)] private int[] _elementIds;
         [PmxKey(4)] private double[][] _elementForces;
+        [PmxKey(5)] private string[] _regionNames;
 
 
         // Properties
@@ -32,9 +33,10 @@ namespace FileInOut.Output.Calculix
 
 
         // Constructor
-        public CalBodyForce(FeModel model, BodyForce load, ComplexLoadTypeEnum complexLoadType)
+        public CalBodyForce(FeModel model, BodyForce load, string[] regionNames, ComplexLoadTypeEnum complexLoadType)
         {
             _load = load;
+            _regionNames = regionNames;
             _complexLoadType = complexLoadType;
             //
             if (load.IsUniform(model))
@@ -74,15 +76,18 @@ namespace FileInOut.Output.Calculix
             //
             if (_uniformForce != null)
             {
-                bool written = false;
-                for (int dir = 1; dir <= numOfDirections; dir++)
+                foreach (var regionName in _regionNames)
                 {
-                    if (_uniformForce[dir - 1] == 0) continue;
-                    AppendLine(sb, _load.RegionName, dir, ratio * _uniformForce[dir - 1]);
-                    written = true;
+                    bool written = false;
+                    for (int dir = 1; dir <= numOfDirections; dir++)
+                    {
+                        if (_uniformForce[dir - 1] == 0) continue;
+                        AppendLine(sb, regionName, dir, ratio * _uniformForce[dir - 1]);
+                        written = true;
+                    }
+                    // A zero load still has to be written to replace the load of a previous step
+                    if (!written) AppendLine(sb, regionName, 1, 0);
                 }
-                // A zero load still has to be written to replace the load of a previous step
-                if (!written) AppendLine(sb, _load.RegionName, 1, 0);
             }
             else
             {

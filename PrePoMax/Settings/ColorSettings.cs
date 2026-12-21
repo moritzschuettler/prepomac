@@ -85,6 +85,17 @@ namespace PrePoMax
         [PmxKey(8)] private Color _tetrahedralMeshColor;
         [PmxKey(9)] private Color _freeMeshColor;
         [PmxKey(10)] private Color _otherMeshColor;
+        [PmxKey(11)] private Color _primaryHighlightColor;
+        [PmxKey(12)] private Color _secondaryHighlightColor;
+        [PmxKey(13)] private Color _mouseHighlightColor;
+        [PmxKey(14)] private Color _splitToolSymbolColor;
+        [PmxKey(15)] private Color _constraintSymbolColor;
+        [PmxKey(16)] private Color _initialConditionSymbolColor;
+        [PmxKey(17)] private Color _boundaryConditionSymbolColor;
+        [PmxKey(18)] private Color _loadSymbolColor;
+        [PmxKey(19)] private Color _definedFieldSymbolColor;
+        [PmxKey(20)] private Color _undeformedWireModelColor;
+        [PmxKey(21)] private Color _undeformedSolidModelColor;
 
         // Properties                                                                                                               
         public ColorPaletteEnum ColorPalette
@@ -142,6 +153,64 @@ namespace PrePoMax
             get { return _otherMeshColor; }
             set { _otherMeshColor = value; }
         }
+        // Selection
+        public Color PrimaryHighlightColor
+        {
+            get { return _primaryHighlightColor; }
+            set { _primaryHighlightColor = value; }
+        }
+        public Color SecondaryHighlightColor
+        {
+            get { return _secondaryHighlightColor; }
+            set { _secondaryHighlightColor = value; }
+        }
+        public Color MouseHighlightColor
+        {
+            get { return _mouseHighlightColor; }
+            set { _mouseHighlightColor = value; }
+        }
+        public Color SplitToolSymbolColor
+        {
+            get { return _splitToolSymbolColor; }
+            set { _splitToolSymbolColor = value; }
+        }
+        // Symbols
+        public Color ConstraintSymbolColor
+        {
+            get { return _constraintSymbolColor; }
+            set { _constraintSymbolColor = value; }
+        }
+        public Color InitialConditionSymbolColor
+        {
+            get { return _initialConditionSymbolColor; }
+            set { _initialConditionSymbolColor = value; }
+        }
+        public Color BoundaryConditionSymbolColor
+        {
+            get { return _boundaryConditionSymbolColor; }
+            set { _boundaryConditionSymbolColor = value; }
+        }
+        public Color LoadSymbolColor
+        {
+            get { return _loadSymbolColor; }
+            set { _loadSymbolColor = value; }
+        }
+        public Color DefinedFieldSymbolColor
+        {
+            get { return _definedFieldSymbolColor; }
+            set { _definedFieldSymbolColor = value; }
+        }
+        // Results
+        public Color UndeformedWireModelColor
+        {
+            get { return _undeformedWireModelColor; }
+            set { _undeformedWireModelColor = value; }
+        }
+        public Color UndeformedSolidModelColor
+        {
+            get { return _undeformedSolidModelColor; }
+            set { _undeformedSolidModelColor = value; }
+        }
 
 
         // Constructors                                                                                                             
@@ -171,12 +240,35 @@ namespace PrePoMax
             _tetrahedralMeshColor = Color.Coral;
             _freeMeshColor = Color.Plum;
             _otherMeshColor = Color.LightGray;
+            //
+            _primaryHighlightColor = Color.DodgerBlue;
+            _secondaryHighlightColor = Color.Violet;
+            _mouseHighlightColor = Color.Orange;
+            _splitToolSymbolColor = vtkControl.vtkMaxWidgetHighlight.BorderColor;
+            //
+            _constraintSymbolColor = CaeModel.Constraint.DefaultColor;
+            _initialConditionSymbolColor = CaeModel.InitialCondition.DefaultColor;
+            _boundaryConditionSymbolColor = CaeModel.BoundaryCondition.DefaultColor;
+            _loadSymbolColor = CaeModel.Load.DefaultColor;
+            _definedFieldSymbolColor = CaeModel.DefinedField.DefaultColor;
+            //
+            _undeformedWireModelColor = Color.FromArgb(128, Color.Black);
+            _undeformedSolidModelColor = Color.FromArgb(128, Color.Gray);
+        }
+        // White is used where no undeformed model is drawn
+        public Color GetUndeformedModelColor(CaeResults.UndeformedModelTypeEnum undeformedModelType)
+        {
+            if (undeformedModelType == CaeResults.UndeformedModelTypeEnum.None) return Color.White;
+            else if (undeformedModelType == CaeResults.UndeformedModelTypeEnum.WireframeBody) return _undeformedWireModelColor;
+            else if (undeformedModelType == CaeResults.UndeformedModelTypeEnum.SolidBody) return _undeformedSolidModelColor;
+            else throw new NotSupportedException();
         }
         public void ApplyColorPalette()
         {
             if (_colorPalette == ColorPaletteEnum.Custom) return;
             //
-            _colorTable = SaturateColors(ResampleColors(GetPaletteColors(_colorPalette), NumOfColors), _saturation);
+            double saturation = _colorPalette == ColorPaletteEnum.Default ? DefaultSaturation : _saturation;
+            _colorTable = SaturateColors(ResampleColors(GetPaletteColors(_colorPalette), NumOfColors), saturation);
         }
         public void SetTableColor(int colorId, Color color)
         {
@@ -217,7 +309,7 @@ namespace PrePoMax
                         Color.Beige,
                         Color.DarkSeaGreen,
                         Color.Khaki,
-                        Color.SteelBlue,
+                        Color.Silver,
                         Color.BurlyWood,
                         Color.LightSteelBlue,
                         Color.MistyRose,

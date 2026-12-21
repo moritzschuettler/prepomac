@@ -85,6 +85,7 @@ namespace APIs.Python
         void ShowInitialConditions(string[] initialConditionNames);
         // Materials and sections
         void AddMaterial(Material material);
+        void SetMaterials(Material[] materials);
         void ReplaceMaterial(string oldMaterialName, Material material);
         void DuplicateMaterials(string[] materialNames);
         void RemoveMaterials(string[] materialNames);

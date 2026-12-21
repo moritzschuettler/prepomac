@@ -24,6 +24,55 @@ namespace PrePoMax.Forms
     {
         private Size _collapsedSize = new Size(600, 280);
         private Size _expandedSize = new Size(600, 420);
+        private bool _topMostWhileApplicationIsInForeground;
+        private volatile bool _closeRequested;
+        //
+        // The startup splash stays above the main form, which is shown beneath it on another thread, but it must not
+        // stay above an application the user has switched to meanwhile
+        public bool TopMostWhileApplicationIsInForeground
+        {
+            get { return _topMostWhileApplicationIsInForeground; }
+            set { _topMostWhileApplicationIsInForeground = value; }
+        }
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            if (_closeRequested) Close();
+        }
+        protected override void OnActivated(EventArgs e)
+        {
+            base.OnActivated(e);
+            if (_topMostWhileApplicationIsInForeground) TopMost = true;
+        }
+        protected override void OnDeactivate(EventArgs e)
+        {
+            base.OnDeactivate(e);
+            // The foreground window is known only after the activation change is completed
+            if (_topMostWhileApplicationIsInForeground && IsHandleCreated) BeginInvoke((MethodInvoker)LeaveTopMost);
+        }
+        private void LeaveTopMost()
+        {
+            if (IsDisposed || !IsHandleCreated) return;
+            //
+            IntPtr foregroundWindow = ForegroundWindowTools.GetForegroundWindowOfAnotherApplication();
+            if (foregroundWindow == IntPtr.Zero) return;
+            // Leaving the top most band places the window above all other windows, so it is moved behind the active one
+            TopMost = false;
+            ForegroundWindowTools.PlaceBehind(Handle, foregroundWindow);
+        }
+        // The splash is shown on a thread of its own, so it may be asked to close before its window exists
+        public void CloseThreadSafe()
+        {
+            _closeRequested = true;
+            try
+            {
+                if (IsHandleCreated) BeginInvoke((MethodInvoker)Close);
+            }
+            catch (InvalidOperationException)
+            {
+                // Already closed
+            }
+        }
         public FrmSplash()
         {
             InitializeComponent();

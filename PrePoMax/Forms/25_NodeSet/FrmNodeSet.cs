@@ -66,7 +66,7 @@ namespace PrePoMax.Forms
         {
             _viewNodeSet = (ViewNodeSet)propertyGrid.SelectedObject;
             //
-            CheckName(_nodeSetToEditName, _viewNodeSet.Name, _nodeSetNames, "node set");
+            CheckRegionName(_nodeSetToEditName, _viewNodeSet.Name, _nodeSetNames, "node set");
             //
             if (NodeSet.Labels == null || NodeSet.Labels.Length <= 0) throw new CaeGlobals.CaeException("The node set selection must contain at least one item.");
             //

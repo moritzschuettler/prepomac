@@ -28,7 +28,13 @@ namespace CaeMesh
     /// keeps its elements within the maximum element size, unless the counts that are fixed leave no other way: every
     /// element short of it costs more than giving up a structured row. A structured or a preferred row may be given up
     /// at a price; with the hard rows relaxed as well, at a far higher price, the counts that come back name the rows
-    /// that cannot be kept.
+    /// that cannot be kept. The edges fall into sets no row ties to one another, and every set is solved on its own:
+    /// the price of the counts is the sum of the prices of the sets, so the counts are the same. With the hard rows
+    /// relaxed only the sets that have no counts otherwise are solved so. Relaxed as one problem, a part of 1500 edges
+    /// in which one set of 48 had no counts took HiGHS 13 s, and its sets take 2 s. A set is first solved with the
+    /// prices of the _nearSegments segments next to each target only, a third of the columns and of the time: beyond
+    /// them the price of an element stays, which is less than it costs, so counts that all stay within them are the
+    /// counts of the full prices. The edges whose counts leave them are priced in full and the set is solved again.
     /// </summary>
     public class IntervalProblem
     {
@@ -42,6 +48,9 @@ namespace CaeMesh
         private const double _maxSizePenalty = 1E3;
         private const double _structuredPenalty = 1E2;
         private const double _preferredPenalty = 5;
+        private const int _minSetEdges = 64;
+        private const double _leastTimeShare = 0.1;
+        private const int _nearSegments = 12;
         private readonly Func<int, int> _getTarget;
         private readonly Dictionary<int, int> _edgeIdTarget;
         private readonly Dictionary<int, int> _edgeIdFixedCount;
@@ -51,6 +60,7 @@ namespace CaeMesh
         private readonly Dictionary<int, int> _edgeIdMaximum;
         private readonly Dictionary<int, int> _edgeIdMaxSizeCount;
         private readonly List<IntervalRow> _rows;
+        private IntervalSolution[] _hardSetSolutions;
 
 
         // Properties
@@ -78,12 +88,15 @@ namespace CaeMesh
         // Methods
         public void AddEdge(int edgeId)
         {
-            if (!_edgeIdTarget.ContainsKey(edgeId)) _edgeIdTarget.Add(edgeId, Math.Max(1, _getTarget(edgeId)));
+            if (_edgeIdTarget.ContainsKey(edgeId)) return;
+            _edgeIdTarget.Add(edgeId, Math.Max(1, _getTarget(edgeId)));
+            _hardSetSolutions = null;
         }
         public void FixEdge(int edgeId, int numOfElements)
         {
             AddEdge(edgeId);
             _edgeIdFixedCount[edgeId] = Math.Max(1, numOfElements);
+            _hardSetSolutions = null;
         }
         /// <summary>
         /// How much more a deviation from the target of the edge costs than that of another edge.
@@ -92,6 +105,7 @@ namespace CaeMesh
         {
             AddEdge(edgeId);
             _edgeIdWeight[edgeId] = weight;
+            _hardSetSolutions = null;
         }
         /// <summary>
         /// How much more a count below the target of the edge costs than one below the target of another edge, on top
@@ -101,6 +115,7 @@ namespace CaeMesh
         {
             AddEdge(edgeId);
             _edgeIdDownWeight[edgeId] = weight;
+            _hardSetSolutions = null;
         }
         /// <summary>
         /// The fewest elements the edge may carry, unless its count is fixed.
@@ -109,6 +124,16 @@ namespace CaeMesh
         {
             AddEdge(edgeId);
             _edgeIdMinimum[edgeId] = Math.Max(1, minimum);
+            _hardSetSolutions = null;
+        }
+        /// <summary>
+        /// Raises the fewest elements the edge may carry to the given number, keeping a larger one set before.
+        /// </summary>
+        public void RaiseMinimum(int edgeId, int minimum)
+        {
+            int current;
+            if (_edgeIdMinimum.TryGetValue(edgeId, out current) && current >= minimum) return;
+            SetMinimum(edgeId, minimum);
         }
         /// <summary>
         /// The most elements the edge may carry, unless its count is fixed.
@@ -117,6 +142,7 @@ namespace CaeMesh
         {
             AddEdge(edgeId);
             _edgeIdMaximum[edgeId] = Math.Max(1, maximum);
+            _hardSetSolutions = null;
         }
         /// <summary>
         /// The fewest elements that keep the elements of the edge within the maximum element size, which the edge is
@@ -126,6 +152,7 @@ namespace CaeMesh
         {
             AddEdge(edgeId);
             _edgeIdMaxSizeCount[edgeId] = Math.Max(1, numOfElements);
+            _hardSetSolutions = null;
         }
         private double GetWeight(int edgeId)
         {
@@ -137,9 +164,14 @@ namespace CaeMesh
             double weight;
             return _edgeIdDownWeight.TryGetValue(edgeId, out weight) ? weight : 1;
         }
-        public void AddEqualSums(string name, IntervalRowTierEnum tier, int[] sideA, int[] sideB, int surfaceId = 0)
+        /// <summary>
+        /// The first side carries as many elements as the second, or the given difference more.
+        /// </summary>
+        public void AddEqualSums(string name, IntervalRowTierEnum tier, int[] sideA, int[] sideB, int surfaceId = 0,
+                                 int difference = 0)
         {
-            AddRow(new IntervalRow(name, tier, IntervalRowKindEnum.EqualSums, new int[][] { sideA, sideB }, surfaceId));
+            AddRow(new IntervalRow(name, tier, IntervalRowKindEnum.EqualSums, new int[][] { sideA, sideB }, surfaceId,
+                                   difference));
         }
         /// <summary>
         /// The side carries a total that is a multiple of the given number, an even one unless set.
@@ -169,6 +201,7 @@ namespace CaeMesh
                 foreach (var edgeId in side) AddEdge(edgeId);
             }
             _rows.Add(row);
+            _hardSetSolutions = null;
         }
         public List<IntervalRow> GetViolatedRows(Func<int, int> getCount)
         {
@@ -235,6 +268,23 @@ namespace CaeMesh
             return segments;
         }
         /// <summary>
+        /// The first numOfSegments segments of GetSegments, the last of them without an end, and how far from the
+        /// target they price the counts as all the segments do; any distance when none is left out.
+        /// </summary>
+        private List<Tuple<double, double>> GetNearSegments(int edgeId, int target, bool above, double orderFactor,
+                                                            int numOfSegments, out double reach)
+        {
+            List<Tuple<double, double>> segments = GetSegments(edgeId, target, above, orderFactor);
+            reach = double.PositiveInfinity;
+            if (segments.Count <= numOfSegments) return segments;
+            reach = 0;
+            for (int i = 0; i < numOfSegments; i++) reach += segments[i].Item1;
+            double price = segments[numOfSegments - 1].Item2;
+            segments.RemoveRange(numOfSegments - 1, segments.Count - numOfSegments + 1);
+            segments.Add(new Tuple<double, double>(Highs.Infinity, price));
+            return segments;
+        }
+        /// <summary>
         /// The factors that settle which of the edges priced the same gives way first: every edge costs up to
         /// _orderStep more by the place the rows name it at, which follows the faces and their loops and not the
         /// numbers of the edges. The place gives the square root of a prime of its own, less its whole part: no sum of
@@ -274,6 +324,158 @@ namespace CaeMesh
         public IntervalSolution Solve(bool relaxHardRows, int timeoutSeconds, string lpFileName = null)
         {
             Stopwatch watch = Stopwatch.StartNew();
+            Dictionary<int, double> edgeIdOrderFactor = GetOrderFactors();
+            if (lpFileName != null)
+                SolveSet(_edgeIdTarget.Keys.ToArray(), Enumerable.Range(0, _rows.Count).ToArray(), edgeIdOrderFactor,
+                         relaxHardRows, timeoutSeconds, null, null, lpFileName);
+            List<int[]> setEdgeIds;
+            List<int[]> setRowIds;
+            GetIndependentSets(out setEdgeIds, out setRowIds);
+            if (_hardSetSolutions == null || _hardSetSolutions.Length != setEdgeIds.Count)
+                _hardSetSolutions = new IntervalSolution[setEdgeIds.Count];
+            int status = Highs.Optimal;
+            int failedStatus = Highs.Optimal;
+            double objective = 0;
+            Dictionary<int, int> counts = new Dictionary<int, int>();
+            for (int i = 0; i < setEdgeIds.Count; i++)
+            {
+                IntervalSolution solution = _hardSetSolutions[i];
+                if (solution == null)
+                {
+                    solution = SolveSet(setEdgeIds[i], setRowIds[i], edgeIdOrderFactor, false, watch, timeoutSeconds);
+                    if (solution.HasCounts || solution.Status == Highs.Infeasible) _hardSetSolutions[i] = solution;
+                }
+                if (!solution.HasCounts && solution.Status == Highs.Infeasible && relaxHardRows)
+                    solution = SolveSet(setEdgeIds[i], setRowIds[i], edgeIdOrderFactor, true, watch, timeoutSeconds);
+                if (!solution.HasCounts)
+                {
+                    // The sets after one that has no counts are still solved, for the solve with the hard rows relaxed
+                    if (failedStatus == Highs.Optimal) failedStatus = solution.Status;
+                    if (solution.Status != Highs.Infeasible) break;
+                    continue;
+                }
+                if (solution.Status != Highs.Optimal) status = solution.Status;
+                objective += solution.Objective;
+                foreach (var entry in solution.EdgeIdNumOfElements) counts.Add(entry.Key, entry.Value);
+            }
+            if (failedStatus != Highs.Optimal)
+                return new IntervalSolution(failedStatus, null, null, 0, watch.Elapsed.TotalSeconds);
+            return new IntervalSolution(status, counts, GetViolatedRows(edgeId => counts[edgeId]), objective,
+                                        watch.Elapsed.TotalSeconds);
+        }
+        private static double GetTimeLeft(Stopwatch watch, int timeoutSeconds)
+        {
+            return Math.Max(timeoutSeconds - watch.Elapsed.TotalSeconds, _leastTimeShare * timeoutSeconds);
+        }
+        /// <summary>
+        /// The edges in sets no row ties to one another, with the rows of each, in the order of the edges and of the
+        /// rows. A set with fewer than _minSetEdges edges is gathered with the next ones, and the edges no row names
+        /// with them, since a solve of a few edges is mostly the starting of HiGHS.
+        /// </summary>
+        private void GetIndependentSets(out List<int[]> setEdgeIds, out List<int[]> setRowIds)
+        {
+            Dictionary<int, int> parent = new Dictionary<int, int>();
+            foreach (var edgeId in _edgeIdTarget.Keys) parent.Add(edgeId, edgeId);
+            // Any integer may be an edge id, the virtual variables of the patches counting down from -1, so whether a row
+            // names an edge is kept apart from its first edge
+            int[] rowEdgeIds = new int[_rows.Count];
+            bool[] rowNamesEdge = new bool[_rows.Count];
+            for (int r = 0; r < _rows.Count; r++)
+            {
+                foreach (var side in _rows[r].Sides)
+                {
+                    foreach (var edgeId in side)
+                    {
+                        if (!rowNamesEdge[r])
+                        {
+                            rowEdgeIds[r] = edgeId;
+                            rowNamesEdge[r] = true;
+                        }
+                        else parent[GetRoot(parent, edgeId)] = GetRoot(parent, rowEdgeIds[r]);
+                    }
+                }
+            }
+            Dictionary<int, int> rootSize = new Dictionary<int, int>();
+            int size;
+            foreach (var edgeId in _edgeIdTarget.Keys)
+            {
+                int root = GetRoot(parent, edgeId);
+                rootSize.TryGetValue(root, out size);
+                rootSize[root] = size + 1;
+            }
+            // The small sets are gathered until they hold _minSetEdges edges
+            Dictionary<int, int> rootSet = new Dictionary<int, int>();
+            List<List<int>> edgeIds = new List<List<int>>();
+            int gatheredSet = -1;
+            int setIndex;
+            foreach (var edgeId in _edgeIdTarget.Keys)
+            {
+                int root = GetRoot(parent, edgeId);
+                if (!rootSet.TryGetValue(root, out setIndex))
+                {
+                    if (rootSize[root] >= _minSetEdges) setIndex = edgeIds.Count;
+                    else
+                    {
+                        if (gatheredSet == -1 || edgeIds[gatheredSet].Count >= _minSetEdges) gatheredSet = edgeIds.Count;
+                        setIndex = gatheredSet;
+                    }
+                    if (setIndex == edgeIds.Count) edgeIds.Add(new List<int>());
+                    rootSet.Add(root, setIndex);
+                }
+                edgeIds[setIndex].Add(edgeId);
+            }
+            List<List<int>> rowIds = new List<List<int>>();
+            for (int i = 0; i < Math.Max(1, edgeIds.Count); i++) rowIds.Add(new List<int>());
+            if (edgeIds.Count == 0) edgeIds.Add(new List<int>());
+            // A row that names no edge is kept or not whatever the counts are
+            for (int r = 0; r < _rows.Count; r++)
+                rowIds[rowNamesEdge[r] ? rootSet[GetRoot(parent, rowEdgeIds[r])] : 0].Add(r);
+            setEdgeIds = edgeIds.Select(ids => ids.ToArray()).ToList();
+            setRowIds = rowIds.Select(ids => ids.ToArray()).ToList();
+        }
+        private static int GetRoot(Dictionary<int, int> parent, int edgeId)
+        {
+            while (parent[edgeId] != edgeId)
+            {
+                parent[edgeId] = parent[parent[edgeId]];
+                edgeId = parent[edgeId];
+            }
+            return edgeId;
+        }
+        /// <summary>
+        /// The solve of a set with the near prices first, then with the edges whose counts left them priced in full,
+        /// and with all the edges priced in full should counts leave them again.
+        /// </summary>
+        private IntervalSolution SolveSet(int[] edgeIds, int[] rowIds, Dictionary<int, double> edgeIdOrderFactor,
+                                          bool relaxHardRows, Stopwatch watch, int timeoutSeconds)
+        {
+            HashSet<int> fullEdgeIds = new HashSet<int>();
+            List<int> farEdgeIds = new List<int>();
+            IntervalSolution solution = SolveSet(edgeIds, rowIds, edgeIdOrderFactor, relaxHardRows,
+                                                 GetTimeLeft(watch, timeoutSeconds), fullEdgeIds, farEdgeIds, null);
+            if (farEdgeIds.Count > 0)
+            {
+                fullEdgeIds.UnionWith(farEdgeIds);
+                solution = SolveSet(edgeIds, rowIds, edgeIdOrderFactor, relaxHardRows,
+                                    GetTimeLeft(watch, timeoutSeconds), fullEdgeIds, farEdgeIds, null);
+            }
+            if (farEdgeIds.Count > 0)
+                solution = SolveSet(edgeIds, rowIds, edgeIdOrderFactor, relaxHardRows,
+                                    GetTimeLeft(watch, timeoutSeconds), null, null, null);
+            return solution;
+        }
+        /// <summary>
+        /// The solve of the given edges and rows, which no row ties to the other edges. The edges of fullEdgeIds, all
+        /// of them without it, and the edges with a fixed count are priced by all their segments and the others by
+        /// the near ones; farEdgeIds gets the edges whose counts are farther from their targets than those reach, for
+        /// which the counts are not yet the ones of the full prices. With a file name the model is written and not
+        /// solved.
+        /// </summary>
+        private IntervalSolution SolveSet(int[] edgeIds, int[] rowIds, Dictionary<int, double> edgeIdOrderFactor,
+                                          bool relaxHardRows, double timeoutSeconds, HashSet<int> fullEdgeIds,
+                                          List<int> farEdgeIds, string lpFileName)
+        {
+            if (farEdgeIds != null) farEdgeIds.Clear();
             // Columns: the count of every edge with its deviation above and below the target, segment by segment, then
             // auxiliary integers and the slacks of the rows
             List<double> lower = new List<double>();
@@ -295,9 +497,10 @@ namespace CaeMesh
             List<string> rowNames = new List<string>();
             //
             int fixedCount;
-            int[] edgeIds = _edgeIdTarget.Keys.ToArray();
+            double reachUp;
+            double reachDown;
             Dictionary<int, int> edgeIdColumn = new Dictionary<int, int>();
-            Dictionary<int, double> edgeIdOrderFactor = GetOrderFactors();
+            Dictionary<int, double[]> edgeIdReach = new Dictionary<int, double[]>();
             foreach (var edgeId in edgeIds)
             {
                 int target = _edgeIdTarget[edgeId];
@@ -308,18 +511,24 @@ namespace CaeMesh
                 double upperBound = _edgeIdMaximum.TryGetValue(edgeId, out maximum) ? Math.Max(minimum, maximum) : Highs.Infinity;
                 int column = addColumn("n" + edgeId, isFixed ? fixedCount : minimum, isFixed ? fixedCount : upperBound, true, 0);
                 Dictionary<int, double> targetRow = new Dictionary<int, double>() { { column, 1 } };
-                List<Tuple<double, double>> segments = GetSegments(edgeId, target, true, edgeIdOrderFactor[edgeId]);
+                int numOfSegments = isFixed || fullEdgeIds == null || fullEdgeIds.Contains(edgeId) ? int.MaxValue :
+                                                                                                    _nearSegments;
+                List<Tuple<double, double>> segments = GetNearSegments(edgeId, target, true, edgeIdOrderFactor[edgeId],
+                                                                       numOfSegments, out reachUp);
                 for (int i = 0; i < segments.Count; i++)
                 {
                     targetRow.Add(addColumn("up" + edgeId + "_" + i, 0, segments[i].Item1, false, segments[i].Item2),
                                   -1);
                 }
-                segments = GetSegments(edgeId, target, false, edgeIdOrderFactor[edgeId]);
+                segments = GetNearSegments(edgeId, target, false, edgeIdOrderFactor[edgeId], numOfSegments,
+                                           out reachDown);
                 for (int i = 0; i < segments.Count; i++)
                 {
                     targetRow.Add(addColumn("down" + edgeId + "_" + i, 0, segments[i].Item1, false, segments[i].Item2),
                                   1);
                 }
+                if (!double.IsInfinity(reachUp) || !double.IsInfinity(reachDown))
+                    edgeIdReach.Add(edgeId, new double[] { reachDown, reachUp });
                 edgeIdColumn.Add(edgeId, column);
                 rowNames.Add("target" + edgeId);
                 lpRows.Add(new Tuple<Dictionary<int, double>, double, double>(targetRow, target, target));
@@ -343,7 +552,7 @@ namespace CaeMesh
                     coefficients[column] = value + sign;
                 }
             };
-            for (int r = 0; r < _rows.Count; r++)
+            foreach (var r in rowIds)
             {
                 IntervalRow row = _rows[r];
                 double penalty;
@@ -384,15 +593,18 @@ namespace CaeMesh
                 }
                 else
                 {
-                    // a = q + r, b = r + p, c = p + q
-                    int[] blockColumns = Enumerable.Range(0, 3).Select(i => addColumn("b" + r + "_" + i, 1, Highs.Infinity, true, 0))
-                                                .ToArray();
-                    for (int i = 0; i < 3; i++)
+                    // Side i carries the inner lines i - 1 and i + 1: a = q + r, b = r + p, c = p + q for three sides
+                    int numOfSides = row.Sides.Length;
+                    int[] blockColumns = Enumerable.Range(0, numOfSides)
+                                                   .Select(i => addColumn("b" + r + "_" + i, 1, Highs.Infinity, true,
+                                                                          0))
+                                                   .ToArray();
+                    for (int i = 0; i < numOfSides; i++)
                     {
                         Dictionary<int, double> coefficients = new Dictionary<int, double>();
                         addSide(coefficients, row.Sides[i], 1);
-                        coefficients.Add(blockColumns[(i + 1) % 3], -1);
-                        coefficients.Add(blockColumns[(i + 2) % 3], -1);
+                        coefficients.Add(blockColumns[(i + 1) % numOfSides], -1);
+                        coefficients.Add(blockColumns[(i + numOfSides - 1) % numOfSides], -1);
                         rowCoefficients.Add(coefficients);
                     }
                 }
@@ -405,7 +617,8 @@ namespace CaeMesh
                         coefficients.Add(addColumn("minus" + r + "_" + i, 0, Highs.Infinity, false, penalty), -1);
                     }
                     lpRows.Add(new Tuple<Dictionary<int, double>, double, double>(
-                        coefficients, atLeast ? row.Bound : 0, atLeast ? Highs.Infinity : 0));
+                        coefficients, row.Kind == IntervalRowKindEnum.EvenSum ? 0 : row.Bound,
+                        atLeast ? Highs.Infinity : row.Kind == IntervalRowKindEnum.EvenSum ? 0 : row.Bound));
                     rowNames.Add("row" + r + (rowCoefficients.Count > 1 ? "_" + i : ""));
                 }
             }
@@ -431,6 +644,7 @@ namespace CaeMesh
                     Highs.Highs_writeModel(highs, lpFileName);
                     File.WriteAllLines(lpFileName + ".rows.txt", _rows.Select((row, index) => "row" + index + ": " +
                                                                                              row.Describe(id => _edgeIdTarget[id])));
+                    return null;
                 }
                 //
                 Highs.Highs_run(highs);
@@ -438,13 +652,20 @@ namespace CaeMesh
                 // No column has a negative price and every priced column starts at 0, so the problem is never unbounded
                 if (status == Highs.UnboundedOrInfeasible) status = Highs.Infeasible;
                 if (status != Highs.Optimal && !(status == Highs.TimeLimit && Highs.HasFeasibleSolution(highs)))
-                    return new IntervalSolution(status, null, null, 0, watch.Elapsed.TotalSeconds);
+                    return new IntervalSolution(status, null, null, 0, 0);
                 //
                 double[] solution = Highs.GetColumnValues(highs, lower.Count);
                 Dictionary<int, int> counts = edgeIds.ToDictionary(
                     edgeId => edgeId, edgeId => (int)Math.Round(solution[edgeIdColumn[edgeId]]));
-                return new IntervalSolution(status, counts, GetViolatedRows(edgeId => counts[edgeId]),
-                                            Highs.Highs_getObjectiveValue(highs), watch.Elapsed.TotalSeconds);
+                if (status == Highs.Optimal && farEdgeIds != null)
+                {
+                    foreach (var entry in edgeIdReach)
+                    {
+                        int difference = counts[entry.Key] - _edgeIdTarget[entry.Key];
+                        if (-difference > entry.Value[0] || difference > entry.Value[1]) farEdgeIds.Add(entry.Key);
+                    }
+                }
+                return new IntervalSolution(status, counts, null, Highs.Highs_getObjectiveValue(highs), 0);
             }
             finally
             {

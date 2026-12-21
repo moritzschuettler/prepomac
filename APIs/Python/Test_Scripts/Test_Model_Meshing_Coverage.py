@@ -148,16 +148,16 @@ def test_netgen_mesh(items, selection, shell_selection):
           "a new Netgen item must mesh the 3-sided and 4-sided faces free: " + str(values))
     # The angle is used, shown and read back only while a face is structured, judged on the values the item ends
     # up with
-    check("transfinite_angle_deg" not in settings(items, PREFIX + "NetgenShell"),
+    check("transfinite_min_angle_deg" not in settings(items, PREFIX + "NetgenShell"),
           "a Netgen item without structured faces read back its transfinite angle")
-    for name, arguments in [(PREFIX + "NetgenShell", {"transfinite_angle_deg": 120.0}),
-                            (PREFIX + "Netgen", {"transfinite_four_sided": False, "transfinite_angle_deg": 120.0})]:
+    for name, arguments in [(PREFIX + "NetgenShell", {"transfinite_min_angle_deg": 60.0}),
+                            (PREFIX + "Netgen", {"transfinite_four_sided": False, "transfinite_min_angle_deg": 60.0})]:
         message = raised_message(lambda: items.replace_netgen_mesh(name, **arguments))
-        check(message is not None and "'transfinite_angle_deg'" in message and
+        check(message is not None and "'transfinite_min_angle_deg'" in message and
               "transfinite_four_sided" in message,
               "an unused Netgen transfinite angle must be refused naming the transfinite settings: " + str(message))
-    items.replace_netgen_mesh(PREFIX + "Netgen", transfinite_angle_deg=120.0)
-    check(settings(items, PREFIX + "Netgen")["transfinite_angle_deg"] == 120.0,
+    items.replace_netgen_mesh(PREFIX + "Netgen", transfinite_min_angle_deg=60.0)
+    check(settings(items, PREFIX + "Netgen")["transfinite_min_angle_deg"] == 60.0,
           "the transfinite angle of a Netgen item with structured faces was not set")
 
 
@@ -239,10 +239,10 @@ def test_gmsh_items(items, selection, shell_selection, box_selection):
     check(message is not None and "'recombine_min_quality'" in message and "algorithm_recombine" in message,
           "a minimum quality the item keeps unused must be refused naming algorithm_recombine: " + str(message))
     #
-    items.add_shell_gmsh(PREFIX + "Shell", shell_selection, transfinite_angle_deg=120.0)
+    items.add_shell_gmsh(PREFIX + "Shell", shell_selection, transfinite_min_angle_deg=60.0)
     items.replace_shell_gmsh(PREFIX + "Shell", algorithm_recombine="Blossom")
     values = settings(items, PREFIX + "Shell")
-    check(values["transfinite_angle_deg"] == 120.0, "the omitted transfinite angle was not kept")
+    check(values["transfinite_min_angle_deg"] == 60.0, "the omitted transfinite angle was not kept")
     # A shell has no volume, so neither the dialog nor the API offers a 3D algorithm
     check("algorithm_3d" not in values, "a shell item read back a 3D algorithm: " + str(values))
     message = raised_message(lambda: items.replace_shell_gmsh(PREFIX + "Shell", algorithm_3d="Delaunay"))
@@ -251,29 +251,29 @@ def test_gmsh_items(items, selection, shell_selection, box_selection):
     message = raised_message(lambda: items.replace_shell_gmsh(PREFIX + "Shell", transfinite_three_sided="No",
                                                               transfinite_four_sided=False,
                                                               transfinite_submapped=False,
-                                                              transfinite_angle_deg=100.0))
-    check(message is not None and "'transfinite_angle_deg'" in message and "transfinite_three_sided" in message,
+                                                              transfinite_min_angle_deg=80.0))
+    check(message is not None and "'transfinite_min_angle_deg'" in message and "transfinite_three_sided" in message,
           "an unused transfinite angle must be refused naming the transfinite settings: " + str(message))
     check(settings(items, PREFIX + "Shell") == values, "a refused replace changed the shell item")
     #
     items.add_transfinite_mesh(PREFIX + "Transfinite", box_selection, recombine=True,
                                allow_pyramid_elements=True)
-    items.replace_transfinite_mesh(PREFIX + "Transfinite", transfinite_angle_deg=110.0)
+    items.replace_transfinite_mesh(PREFIX + "Transfinite", transfinite_min_angle_deg=70.0)
     values = settings(items, PREFIX + "Transfinite")
     check(values["recombine"] is True and "algorithm_recombine" not in values,
           "the omitted recombine switch was not kept, or not read back as the switch: " + str(values))
-    check(values["transfinite_angle_deg"] == 110.0, "the transfinite angle was not replaced")
+    check(values["transfinite_min_angle_deg"] == 70.0, "the transfinite angle was not replaced")
     check(values["allow_pyramid_elements"] is True, "the omitted pyramid element switch was not kept")
     # The read back switch goes straight back into the replace
     items.replace_transfinite_mesh(PREFIX + "Transfinite", recombine=values["recombine"],
-                                   transfinite_angle_deg=values["transfinite_angle_deg"],
+                                   transfinite_min_angle_deg=values["transfinite_min_angle_deg"],
                                    allow_pyramid_elements=values["allow_pyramid_elements"])
     check(settings(items, PREFIX + "Transfinite")["recombine"] is True, "the read back switch did not round trip")
 
 
 def test_derived_arguments(items, selection):
     items.add_sweep_mesh(PREFIX + "Sweep", selection, number_of_global_smooth_steps=1)
-    items.replace_sweep_mesh(PREFIX + "Sweep", transfinite_angle_deg=100.0)
+    items.replace_sweep_mesh(PREFIX + "Sweep", transfinite_min_angle_deg=80.0)
     check(settings(items, PREFIX + "Sweep")["number_of_global_smooth_steps"] == 1,
           "the omitted smooth step count was not kept")
     # A list valued setting reads back as a Python list, the form elements_per_layer takes
@@ -343,7 +343,7 @@ def test_quad_wild(items, selection):
     # A preview shows the triangulation without running QuadWild, so the dialog hides the settings of the
     # quadrangulation, and they are refused naming preview and not read back while it is on
     quadrangulation = ["smooth", "alpha", "flow_profile", "boundary_layer", "transfinite_three_sided",
-                       "transfinite_four_sided", "transfinite_angle_deg"]
+                       "transfinite_four_sided", "transfinite_min_angle_deg"]
     message = raised_message(lambda: items.replace_shell_quad_wild(PREFIX + "QuadWild", preview=True, alpha=0.3))
     check(message is not None and "'alpha'" in message and "preview" in message,
           "an alpha of a preview must be refused naming preview: " + str(message))
@@ -351,7 +351,7 @@ def test_quad_wild(items, selection):
     values = settings(items, PREFIX + "QuadWild")
     check(values["preview"] is True and not any(name in values for name in quadrangulation),
           "a preview read back the settings of the quadrangulation: " + str(values))
-    for arguments in [{"smooth": True}, {"transfinite_angle_deg": 120.0}, {"boundary_layer": "Holes"}]:
+    for arguments in [{"smooth": True}, {"transfinite_min_angle_deg": 60.0}, {"boundary_layer": "Holes"}]:
         argument = list(arguments)[0]
         message = raised_message(lambda: items.replace_shell_quad_wild(PREFIX + "QuadWild", **arguments))
         check(message is not None and "'" + argument + "'" in message and "preview" in message,
@@ -365,8 +365,8 @@ def test_quad_wild(items, selection):
     # The angle is used, shown and read back only while a face is structured
     message = raised_message(lambda: items.replace_shell_quad_wild(PREFIX + "QuadWild", transfinite_three_sided="No",
                                                                    transfinite_four_sided=False,
-                                                                   transfinite_angle_deg=120.0))
-    check(message is not None and "'transfinite_angle_deg'" in message and "transfinite_four_sided" in message,
+                                                                   transfinite_min_angle_deg=60.0))
+    check(message is not None and "'transfinite_min_angle_deg'" in message and "transfinite_four_sided" in message,
           "an unused QuadWild transfinite angle must be refused naming the transfinite settings: " + str(message))
 
 
@@ -430,8 +430,8 @@ def test_value_ranges(items, solid_selection, shell_selection):
             "a zero number of elements was accepted")
     refused(lambda: items.replace_netgen_mesh(PREFIX + "Netgen", number_of_optimize_steps_2d=-1), ["number_of_optimize_steps_2d"],
             "a negative number of optimization steps was accepted")
-    refused(lambda: items.replace_netgen_mesh(PREFIX + "Netgen", transfinite_angle_deg=180),
-            ["transfinite_angle_deg"], "a Netgen transfinite angle of 180 degrees was accepted")
+    refused(lambda: items.replace_netgen_mesh(PREFIX + "Netgen", transfinite_min_angle_deg=0),
+            ["transfinite_min_angle_deg"], "a Netgen transfinite angle of 0 degrees was accepted")
     refused(lambda: items.replace_shell_mmg(PREFIX + "MMG", relative_size=False, hausdorff=0), ["hausdorff"],
             "a zero Hausdorff value was accepted")
     refused(lambda: items.replace_thicken_shell_mesh(PREFIX + "Thicken", thickness=0), ["thickness"],
@@ -452,7 +452,7 @@ def test_value_ranges(items, solid_selection, shell_selection):
     for mesher in ["QuadWild", "None"]:
         refused(lambda: items.replace_shell_quad_wild(PREFIX + "QuadWild", triangulation_mesher=mesher),
                 ["triangulation_mesher", "Gmsh"], "the triangulation mesher " + mesher + " was accepted")
-    for arguments in [{"singularity_position": -1}, {"number_of_search_rounds": -1}, {"transfinite_angle_deg": 80}]:
+    for arguments in [{"singularity_position": -1}, {"number_of_search_rounds": -1}, {"transfinite_min_angle_deg": 100}]:
         argument = list(arguments)[0]
         refused(lambda: items.replace_shell_quad_wild(PREFIX + "QuadWild", **arguments), [argument],
                 "the QuadWild value " + str(arguments) + " was accepted")

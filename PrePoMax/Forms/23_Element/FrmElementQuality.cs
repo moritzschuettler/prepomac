@@ -30,6 +30,8 @@ namespace PrePoMax.Forms
         private bool _computingElementQuality;
         private AnnotateWithColorEnum? _annotateWithColorBeforeForm;
         private ElementQualityMetricEnum _elementQualityMetricBeforeForm;
+        private ElementShapeEnum _elementQualityShapesBeforeForm;
+        private ElementShapeEnum _availableElementShapes;
         private bool _keepAnnotation;
         private Controller _controller;
 
@@ -113,7 +115,12 @@ namespace PrePoMax.Forms
         {
             string property = propertyGrid.SelectedGridItem.PropertyDescriptor.Name;
             //
-            if (property == nameof(_viewElementQuality.ColorElements))
+            if (property == nameof(_viewElementQuality.ElementShapes))
+            {
+                _controller.ElementQualityShapes = GetSelectedElementShapes();
+                UpdateResults(false);
+            }
+            else if (property == nameof(_viewElementQuality.ColorElements))
             {
                 ShowElementQualityAnnotation();
                 HighlightElements();
@@ -166,7 +173,8 @@ namespace PrePoMax.Forms
             _controller.CreateElementSetFromElementQualityCommand(name, _viewElementQuality.ElementQualityMetric.ToString(),
                                                                   _controller.GetElementQualityPartNames(),
                                                                   _viewElementQuality.LargerIsWorse,
-                                                                  _viewElementQuality.HighlightLimit);
+                                                                  _viewElementQuality.HighlightLimit,
+                                                                  GetSelectedElementShapes());
             //
             base.OnApply(onOkAddNew);
         }
@@ -177,7 +185,15 @@ namespace PrePoMax.Forms
             //
             _annotateWithColorBeforeForm = _controller.AnnotateWithColor;
             _elementQualityMetricBeforeForm = _controller.ElementQualityMetric;
+            _elementQualityShapesBeforeForm = _controller.ElementQualityShapes;
             _keepAnnotation = false;
+            // The element types of the measured parts, all of them unless some were left out before
+            _availableElementShapes = _controller.GetElementQualityShapes();
+            ElementShapeEnum shapes = _controller.ElementQualityShapes & _availableElementShapes;
+            if (shapes == 0) shapes = _availableElementShapes;
+            _viewElementQuality.SetAvailableElementShapes(_availableElementShapes);
+            _viewElementQuality.ElementShapes = shapes;
+            _controller.ElementQualityShapes = GetSelectedElementShapes();
             //
             _computedMetric = null;
             PopulateListOfMetrics();
@@ -198,6 +214,7 @@ namespace PrePoMax.Forms
                 if (_controller.AnnotateWithColor != annotateWithColorBeforeForm.Value)
                     _controller.SetAnnotateWithColor(annotateWithColorBeforeForm.Value);
                 _controller.ElementQualityMetric = _elementQualityMetricBeforeForm;
+                _controller.ElementQualityShapes = _elementQualityShapesBeforeForm;
             }
         }
 
@@ -222,7 +239,14 @@ namespace PrePoMax.Forms
             ElementQualityMetricEnum metric = _viewElementQuality.ElementQualityMetric;
             _computedMetric = metric;
             ShowElementQualityAnnotation();
-            _elementQualities = _controller.GetElementQualityValues();
+            UpdateResults(true);
+        }
+        // The results of the selected element types; the limit of a metric without a common one follows them
+        private void UpdateResults(bool setLimit)
+        {
+            ElementQualityMetricEnum metric = _viewElementQuality.ElementQualityMetric;
+            _elementQualities = _controller.FilterElementQualitiesByShape(_controller.GetElementQualityValues(),
+                                                                          GetSelectedElementShapes());
             double[] sorted = _elementQualities.Values.ToArray();
             Array.Sort(sorted);
             //
@@ -241,16 +265,25 @@ namespace PrePoMax.Forms
             }
             _viewElementQuality.SetValues(min, max, average, standardDeviation, sorted.Length);
             //
-            bool largerIsWorse;
-            double limit;
-            if (!ViewElementQuality.GetDefaultLimit(metric, out largerIsWorse, out limit) && sorted.Length > 0)
+            if (setLimit)
             {
-                // The worst 1 % of the elements are past the limit
-                limit = sorted[(int)((sorted.Length - 1) * (largerIsWorse ? 0.99 : 0.01))];
+                bool largerIsWorse;
+                double limit;
+                if (!ViewElementQuality.GetDefaultLimit(metric, out largerIsWorse, out limit) && sorted.Length > 0)
+                {
+                    // The worst 1 % of the elements are past the limit
+                    limit = sorted[(int)((sorted.Length - 1) * (largerIsWorse ? 0.99 : 0.01))];
+                }
+                _viewElementQuality.SetLimit(largerIsWorse, limit);
             }
-            _viewElementQuality.SetLimit(largerIsWorse, limit);
             //
             ShowElementQuality();
+        }
+        // All the element types of the measured parts are no filter
+        private ElementShapeEnum GetSelectedElementShapes()
+        {
+            ElementShapeEnum shapes = _viewElementQuality.ElementShapes & _availableElementShapes;
+            return shapes == _availableElementShapes ? 0 : shapes;
         }
         // Without the colors the view shows the color annotation the dialog opened with, unless that one was the element
         // quality, so the highlighted elements stand out

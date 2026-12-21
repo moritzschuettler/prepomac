@@ -779,12 +779,8 @@ namespace CaeMesh
             foreach (var entry in _referencePoints)
             {
                 referencePoint = entry.Value;
-                validFromSelection = (referencePoint.CreatedFrom == FeReferencePointCreatedFrom.OnPoint &&
-                                      referencePoint.CreationIds != null && referencePoint.CreationIds.Length == 1) ||
-                                     (referencePoint.CreatedFrom == FeReferencePointCreatedFrom.BetweenTwoPoints &&
-                                      referencePoint.CreationIds != null && referencePoint.CreationIds.Length == 2) ||
-                                     (referencePoint.CreatedFrom == FeReferencePointCreatedFrom.CircleCenter &&
-                                      referencePoint.CreationIds != null && referencePoint.CreationIds.Length == 3);
+                validFromSelection = IsReferencePointCreatedFromSelection(referencePoint) &&
+                                     GetReferencePointCoorFromCreationIds(referencePoint) != null;
                 validFromCoordinates = referencePoint.CreatedFrom == FeReferencePointCreatedFrom.Coordinates;
                 validFromBB = (referencePoint.CreatedFrom == FeReferencePointCreatedFrom.BoundingBoxCenter &&
                                (_nodeSets.ContainsValidKey(referencePoint.RegionName) ||
@@ -858,13 +854,50 @@ namespace CaeMesh
             {
                 if (!_elements.TryGetValue(elementId, out element)) return PartMappingEnum.None;
                 //
-                if (partMapping == PartMappingEnum.Copy)
-                {
-                    partElement = mesh.Elements[elementId];
-                    if (!AreElementNodeIdsEqual(partElement, element)) partMapping = PartMappingEnum.Rebuild;
-                }
+                partElement = mesh.Elements[elementId];
+                if (AreElementNodeIdsEqual(partElement, element)) continue;
+                if (!IsSameElementInPlace(mesh, partElement, element)) return PartMappingEnum.None;
+                partMapping = PartMappingEnum.Rebuild;
             }
             return partMapping;
+        }
+        private bool IsSameElementInPlace(FeMesh mesh, FeElement element, FeElement resultElement)
+        {
+            bool expandedToSolid = !(element is FeElement3D) && resultElement is FeElement3D;
+            if ((element is FeElement3D) != (resultElement is FeElement3D) && !expandedToSolid) return false;
+            //
+            double[] center;
+            if (!TryGetElementCenter(mesh.Nodes, element, out center)) return false;
+            double[] resultCenter;
+            if (!TryGetElementCenter(_nodes, resultElement, out resultCenter)) return false;
+            //
+            BoundingBox boundingBox = new BoundingBox();
+            foreach (var nodeId in resultElement.NodeIds) boundingBox.IncludeNode(_nodes[nodeId]);
+            double tolerance = 0.05 * boundingBox.GetDiagonal();
+            // A shell, a beam or a 2D element expanded to a solid keeps its own centre inside the solid, offset or not
+            if (expandedToSolid) return boundingBox.MaxOutsideAxialDistance(center) <= tolerance;
+            double dx = center[0] - resultCenter[0];
+            double dy = center[1] - resultCenter[1];
+            double dz = center[2] - resultCenter[2];
+            return Math.Sqrt(dx * dx + dy * dy + dz * dz) <= tolerance;
+        }
+        private static bool TryGetElementCenter(Dictionary<int, FeNode> nodes, FeElement element, out double[] center)
+        {
+            FeNode node;
+            center = new double[3];
+            foreach (var nodeId in element.NodeIds)
+            {
+                if (!nodes.TryGetValue(nodeId, out node))
+                {
+                    center = null;
+                    return false;
+                }
+                center[0] += node.X;
+                center[1] += node.Y;
+                center[2] += node.Z;
+            }
+            for (int i = 0; i < 3; i++) center[i] /= element.NodeIds.Length;
+            return true;
         }
         private bool AreElementNodeIdsEqual(FeElement element1, FeElement element2)
         {
@@ -4066,6 +4099,126 @@ namespace CaeMesh
             //
             return _parts.GetNextNumberedKey(baseName);
         }
+        /// <summary>
+        /// Divides a shell mesh part, whose faces are the faces of its geometry part in their order, into one part for
+        /// each sub part and keeps the faces of no sub part in the part. The parts share their nodes where they meet, and
+        /// each takes the faces, the edges and their kernel ids of the faces it is made of. When every face belongs to a
+        /// sub part the part itself becomes the first of them. Answers the names of the parts the mesh part became.
+        /// </summary>
+        public string[] SplitShellPartIntoSubParts(string partName, string[] subPartNames, int[] faceSubPartIds,
+                                                   VisualizationData geometryVisualization)
+        {
+            BasePart part = _parts[partName];
+            VisualizationData vis = part.Visualization;
+            if (vis.CellIdsByFace == null || vis.FaceCount != faceSubPartIds.Length)
+                throw new CaeException("The mesh of the part " + partName + " has " + vis.FaceCount + " faces and its " +
+                                       "geometry " + faceSubPartIds.Length + ", so its sub-parts cannot be made.");
+            // The faces and edges as they are before the parts are made, keyed by their ids plus one, since a face or
+            // an edge the renumbering cannot pair is given the key 0
+            Dictionary<int, HashSet<int>> faceKeyNodeIds = vis.GetSurfaceIdNodeIds().ToDictionary(entry => entry.Key + 1,
+                                                                                                  entry => entry.Value);
+            Dictionary<int, HashSet<int>> faceIdElementIds = vis.GetSurfaceIdElementIds();
+            Dictionary<int, HashSet<int>> edgeKeyNodeIds = vis.EdgeCellIdsByEdge != null ?
+                vis.GetEdgeIdNodeIds().ToDictionary(entry => entry.Key + 1, entry => entry.Value) : null;
+            // The faces, and the edges when there are as many, are those of the geometry in their order, so they take
+            // the kernel ids of the geometry
+            VisualizationData kernelVis = geometryVisualization ?? vis;
+            int[] faceKernelIds = kernelVis.FaceKernelIds != null && kernelVis.FaceKernelIds.Length == vis.FaceCount ?
+                                  kernelVis.FaceKernelIds.ToArray() : null;
+            int edgeCount = vis.EdgeCellIdsByEdge != null ? vis.EdgeCellIdsByEdge.Length : 0;
+            int geometryEdgeCount = kernelVis.EdgeCellIdsByEdge != null ? kernelVis.EdgeCellIdsByEdge.Length : 0;
+            if (geometryEdgeCount != edgeCount) kernelVis = vis;
+            int[] edgeKernelIds = kernelVis.EdgeKernelIds != null && kernelVis.EdgeKernelIds.Length == edgeCount ?
+                                  kernelVis.EdgeKernelIds.ToArray() : null;
+            Dictionary<int, GeomFaceType> faceTypes = null;
+            if (vis.FaceTypes != null && vis.FaceTypes.Length == vis.FaceCount)
+            {
+                faceTypes = new Dictionary<int, GeomFaceType>();
+                for (int i = 0; i < vis.FaceTypes.Length; i++) faceTypes.Add(i + 1, vis.FaceTypes[i]);
+            }
+            Dictionary<int, GeomCurveType> edgeTypes = null;
+            if (vis.EdgeTypes != null && vis.EdgeCellIdsByEdge != null && vis.EdgeTypes.Length == vis.EdgeCellIdsByEdge.Length)
+            {
+                edgeTypes = new Dictionary<int, GeomCurveType>();
+                for (int i = 0; i < vis.EdgeTypes.Length; i++) edgeTypes.Add(i + 1, vis.EdgeTypes[i]);
+            }
+            //
+            HashSet<int>[] subPartElementIds = new HashSet<int>[subPartNames.Length];
+            for (int i = 0; i < subPartNames.Length; i++) subPartElementIds[i] = new HashSet<int>();
+            bool partKeepsFaces = false;
+            for (int i = 0; i < faceSubPartIds.Length; i++)
+            {
+                if (faceSubPartIds[i] < 0) partKeepsFaces = true;
+                else subPartElementIds[faceSubPartIds[i]].UnionWith(faceIdElementIds[i]);
+            }
+            int partSubPartId = -1;
+            if (!partKeepsFaces)
+            {
+                for (int i = 0; i < subPartNames.Length && partSubPartId < 0; i++)
+                {
+                    if (subPartElementIds[i].Count > 0) partSubPartId = i;
+                }
+            }
+            //
+            List<int> movedSubPartIds = new List<int>();
+            List<string> elementSetNames = new List<string>();
+            for (int i = 0; i < subPartNames.Length; i++)
+            {
+                if (i == partSubPartId || subPartElementIds[i].Count == 0) continue;
+                //
+                string elementSetName = _elementSets.GetNextNumberedKey(Globals.InternalName + "_Shell_sub_part");
+                FeElementSet elementSet = new FeElementSet(elementSetName, subPartElementIds[i].ToArray());
+                elementSet.Internal = true;
+                _elementSets.Add(elementSetName, elementSet);
+                elementSetNames.Add(elementSetName);
+                movedSubPartIds.Add(i);
+            }
+            //
+            List<string> partNames = new List<string>();
+            if (elementSetNames.Count > 0)
+            {
+                CreatePartsFromElementSets(elementSetNames.ToArray(), out _, out BasePart[] newParts);
+                for (int i = 0; i < newParts.Length; i++)
+                    RenamePart(newParts[i].Name, subPartNames[movedSubPartIds[i]]);
+            }
+            if (partSubPartId >= 0) RenamePart(partName, subPartNames[partSubPartId]);
+            else partNames.Add(partName);
+            partNames.AddRange(movedSubPartIds.Select(id => subPartNames[id]));
+            if (partSubPartId >= 0) partNames.Insert(0, subPartNames[partSubPartId]);
+            // Each part takes the faces and the edges of the geometry
+            foreach (string name in partNames)
+            {
+                BasePart newPart = _parts[name];
+                VisualizationData newVis = newPart.Visualization;
+                RenumberVisualizationSurfaces(newPart, faceKeyNodeIds, faceTypes);
+                if (newVis.FaceKernelIds != null)
+                    newVis.FaceKernelIds = newVis.FaceKernelIds.Select(faceKey => GetKernelIdOfKey(faceKernelIds, faceKey))
+                                                               .ToArray();
+                if (edgeKeyNodeIds != null && newVis.EdgeCellIdsByEdge != null)
+                {
+                    RenumberPartVisualizationEdges(newPart, edgeKeyNodeIds, null, edgeTypes);
+                    if (newVis.EdgeKernelIds != null)
+                        newVis.EdgeKernelIds = newVis.EdgeKernelIds.Select(edgeKey => GetKernelIdOfKey(edgeKernelIds, edgeKey))
+                                                                   .ToArray();
+                }
+                ComputeEdgeLengths(newPart);
+                ComputeFaceAreas(newPart);
+            }
+            return partNames.ToArray();
+        }
+        private static int GetKernelIdOfKey(int[] kernelIds, int key)
+        {
+            if (key <= 0) return 0;
+            if (kernelIds == null) return key;
+            return key - 1 < kernelIds.Length ? kernelIds[key - 1] : 0;
+        }
+        private void RenamePart(string oldName, string newName)
+        {
+            if (oldName == newName) return;
+            BasePart part = _parts[oldName];
+            part.Name = newName;
+            _parts.Replace(oldName, newName, part);
+        }
         public void SplitSolidCompoundMesh()
         {
             bool found;
@@ -4254,8 +4407,9 @@ namespace CaeMesh
             {
                 part = partIdNamePairs[entry.Key];
                 part.Labels = part.Labels.Except(entry.Value).ToArray();
-                // Overwrite default part name to prevent the search for common nodes with itself
-                newBasePart = CreateBasePartFromElementIds(part.Labels, part.Name);
+                // Overwrite default part name to prevent the search for common nodes with itself. The part keeps its
+                // own edges, so the edges it gets here are only the free edges along the elements taken from it
+                newBasePart = CreateBasePartFromElementIds(part.Labels, part.Name, -1);
                 vertices.UnionWith(newBasePart.Visualization.VertexNodeIds);    // add new vertices
                 edgeElements.AddRange(GetLineElementsFromEdges(newBasePart));   // get new free edges
                 //
@@ -4331,6 +4485,10 @@ namespace CaeMesh
         }
         public BasePart CreateBasePartFromElementIds(int[] elementIds, string newPartName = null)
         {
+            return CreateBasePartFromElementIds(elementIds, newPartName, Globals.EdgeAngle);
+        }
+        public BasePart CreateBasePartFromElementIds(int[] elementIds, string newPartName, double edgeAngle)
+        {
             HashSet<Type> partElementTypes = new HashSet<Type>();
             HashSet<int> partNodeIds = new HashSet<int>();
             HashSet<int> partElementIds = new HashSet<int>();
@@ -4347,7 +4505,7 @@ namespace CaeMesh
             BasePart part = new BasePart(newPartName, -1, partNodeIds.ToArray(),
                                          partElementIds.ToArray(), partElementTypes.ToArray());
             //
-            ExtractPartVisualization(part, isCADPart: false, Globals.EdgeAngle);
+            ExtractPartVisualization(part, isCADPart: false, edgeAngle);
             //
             ComputeVolumeArea(part);
             //
@@ -5554,9 +5712,14 @@ namespace CaeMesh
             {
                 gmshData.SubmapFaces = GetSubmapFacesForGmsh(partNames, shellGmsh, gmshData.TransfiniteFaces, null);
                 gmshData.RingFaces = GetRingFacesForGmsh(partNames, gmshData.TransfiniteFaces, null);
-                gmshData.TubeFaces = GetTubeFacesForGmsh(partNames);
-                gmshData.CapFaces = GetCapFacesForGmsh(partNames);
+                gmshData.TubeFaces = GetTubeFacesForGmsh(partNames, null);
+                gmshData.CapFaces = GetCapFacesForGmsh(partNames, null);
                 gmshData.LensFaces = GetLensFacesForGmsh(partNames, shellGmsh, null);
+                // A face none of them found a grid for may be submapped with turns its angles alone do not tell
+                gmshData.SubmapFaces = gmshData.SubmapFaces.Concat(
+                    GetSubmapFacesByTurnSearchForGmsh(partNames, gmshData, null)).ToArray();
+                // and a face of none of them may be split into patches each of which is submapped
+                gmshData.PatchFaces = GetPatchFacesForGmsh(partNames, gmshData);
             }
             // So are the sources of a sweep
             SweepMesh sweepMesh = gmshData.GmshSetupItems?.OfType<SweepMesh>().FirstOrDefault();
@@ -5570,7 +5733,17 @@ namespace CaeMesh
                     gmshData.SubmapFaces = GetSubmapFacesForGmsh(partNames, sweepMesh, gmshData.TransfiniteFaces,
                                                                  sourceSurfaceIds);
                     gmshData.RingFaces = GetRingFacesForGmsh(partNames, gmshData.TransfiniteFaces, sourceSurfaceIds);
+                    // A source is judged by the candidates of a shell face in their order: a tube or a cap the shell
+                    // would take it for is no other kind, though the sweep meshes it free
+                    gmshData.TubeFaces = GetTubeFacesForGmsh(partNames, sourceSurfaceIds);
+                    gmshData.CapFaces = GetCapFacesForGmsh(partNames, sourceSurfaceIds);
                     gmshData.LensFaces = GetLensFacesForGmsh(partNames, sweepMesh, sourceSurfaceIds);
+                    // A source none of them found a grid for may be submapped with turns its angles alone do not tell,
+                    // as a shell face is
+                    gmshData.SubmapFaces = gmshData.SubmapFaces.Concat(
+                        GetSubmapFacesByTurnSearchForGmsh(partNames, gmshData, sourceSurfaceIds)).ToArray();
+                    // and a source of none of them may be split into patches
+                    gmshData.PatchFaces = GetPatchFacesForGmsh(partNames, gmshData, sourceSurfaceIds);
                 }
             }
         }
@@ -5602,9 +5775,12 @@ namespace CaeMesh
                 BasePart part = _parts[partName];
                 if (faceTopologyIds == null && part.PartType != PartType.Shell) continue;
                 //
+                // The faces of five and six sides are laid as well where the faces are submapped, of a shell as of a
+                // sweep, so that a sweep source is laid as the same face of a shell is
+                bool moreSided = gmshSetupItem.TransfiniteSubmapped;
                 foreach (var face in TransfiniteFaceDetector.Detect(this, part, gmshSetupItem.TransfiniteThreeSided,
                                                                     gmshSetupItem.TransfiniteFourSided,
-                                                                    gmshSetupItem.TransfiniteAngleDeg))
+                                                                    gmshSetupItem.TransfiniteAngleDeg, moreSided))
                 {
                     if (faceTopologyIds != null && !faceTopologyIds.Contains(GmshTopologyId(face.FaceId, part.PartId)))
                         continue;
@@ -5617,6 +5793,70 @@ namespace CaeMesh
                 }
             }
             return transfiniteFaces.ToArray();
+        }
+        /// <summary>
+        /// The faces of the shells that none of the detectors found a grid for and that are submapped with turns found
+        /// by search (SubmapFaceDetector.DetectByTurnSearch), with gmsh topology ids; where faceTopologyIds is given,
+        /// those faces of any part.
+        /// </summary>
+        private SubmapFace[] GetSubmapFacesByTurnSearchForGmsh(string[] partNames, GmshData gmshData,
+                                                              HashSet<int> faceTopologyIds)
+        {
+            HashSet<int> foundFaceIds = new HashSet<int>();
+            if (gmshData.TransfiniteFaces != null) foundFaceIds.UnionWith(gmshData.TransfiniteFaces.Select(f => f.FaceId));
+            if (gmshData.SubmapFaces != null) foundFaceIds.UnionWith(gmshData.SubmapFaces.Select(f => f.FaceId));
+            if (gmshData.RingFaces != null) foundFaceIds.UnionWith(gmshData.RingFaces.Select(f => f.FaceId));
+            if (gmshData.TubeFaces != null) foundFaceIds.UnionWith(gmshData.TubeFaces.Select(f => f.FaceId));
+            if (gmshData.CapFaces != null) foundFaceIds.UnionWith(gmshData.CapFaces.Select(f => f.FaceId));
+            if (gmshData.LensFaces != null) foundFaceIds.UnionWith(gmshData.LensFaces.Select(f => f.FaceId));
+            List<SubmapFace> submapFaces = new List<SubmapFace>();
+            foreach (var partName in partNames)
+            {
+                BasePart part = _parts[partName];
+                if ((faceTopologyIds == null && part.PartType != PartType.Shell) || part.Visualization == null) continue;
+                //
+                int[] faceIds = Enumerable.Range(0, part.Visualization.FaceCount)
+                                          .Where(i => !foundFaceIds.Contains(GmshTopologyId(i, part.PartId)) &&
+                                                      (faceTopologyIds == null ||
+                                                       faceTopologyIds.Contains(GmshTopologyId(i, part.PartId))))
+                                          .ToArray();
+                foreach (var face in SubmapFaceDetector.DetectByTurnSearch(this, part, faceIds))
+                    submapFaces.Add(GetSubmapLoopForGmsh(face, GmshTopologyId(face.FaceId, part.PartId), part.PartId, null));
+            }
+            return submapFaces.ToArray();
+        }
+        /// <summary>
+        /// The faces of the shells that none of the detectors found a grid for and that are split into submapped patches
+        /// (PatchFaceDetector), with gmsh topology ids; where faceTopologyIds is given, those faces of any part.
+        /// </summary>
+        private PatchFace[] GetPatchFacesForGmsh(string[] partNames, GmshData gmshData,
+                                                 HashSet<int> faceTopologyIds = null)
+        {
+            HashSet<int> foundFaceIds = new HashSet<int>();
+            if (gmshData.TransfiniteFaces != null) foundFaceIds.UnionWith(gmshData.TransfiniteFaces.Select(f => f.FaceId));
+            if (gmshData.SubmapFaces != null) foundFaceIds.UnionWith(gmshData.SubmapFaces.Select(f => f.FaceId));
+            if (gmshData.RingFaces != null) foundFaceIds.UnionWith(gmshData.RingFaces.Select(f => f.FaceId));
+            if (gmshData.TubeFaces != null) foundFaceIds.UnionWith(gmshData.TubeFaces.Select(f => f.FaceId));
+            if (gmshData.CapFaces != null) foundFaceIds.UnionWith(gmshData.CapFaces.Select(f => f.FaceId));
+            if (gmshData.LensFaces != null) foundFaceIds.UnionWith(gmshData.LensFaces.Select(f => f.FaceId));
+            List<PatchFace> patchFaces = new List<PatchFace>();
+            foreach (var partName in partNames)
+            {
+                BasePart part = _parts[partName];
+                if ((faceTopologyIds == null && part.PartType != PartType.Shell) || part.Visualization == null) continue;
+                //
+                int[] faceIds = Enumerable.Range(0, part.Visualization.FaceCount)
+                                          .Where(i => !foundFaceIds.Contains(GmshTopologyId(i, part.PartId)) &&
+                                                      (faceTopologyIds == null ||
+                                                       faceTopologyIds.Contains(GmshTopologyId(i, part.PartId))))
+                                          .ToArray();
+                foreach (var face in PatchFaceDetector.Detect(this, part, faceIds))
+                {
+                    patchFaces.Add(face.WithIds(GmshTopologyId(face.FaceId, part.PartId),
+                                                edgeId => GmshTopologyId(edgeId, part.PartId)));
+                }
+            }
+            return patchFaces.ToArray();
         }
         /// <summary>
         /// The submapped faces with gmsh topology ids, other than the structured faces already found: of the shells,
@@ -5636,8 +5876,11 @@ namespace CaeMesh
                 BasePart part = _parts[partName];
                 if (faceTopologyIds == null && part.PartType != PartType.Shell) continue;
                 //
-                foreach (var face in SubmapFaceDetector.Detect(this, part, gmshSetupItem.TransfiniteAngleDeg,
-                                                               faceTopologyIds == null))
+                // Only the wanted faces are judged: a face with holes may take seconds
+                Func<int, bool> isWanted = null;
+                if (faceTopologyIds != null) isWanted = i => faceTopologyIds.Contains(GmshTopologyId(i, part.PartId));
+                foreach (var face in SubmapFaceDetector.Detect(this, part, gmshSetupItem.TransfiniteAngleDeg, true,
+                                                               isWanted))
                 {
                     int faceId = GmshTopologyId(face.FaceId, part.PartId);
                     if (transfiniteFaceIds.Contains(faceId)) continue;
@@ -5663,7 +5906,8 @@ namespace CaeMesh
             for (int k = 0; k < edgeIds.Length; k++) edgeIds[k] = GmshTopologyId(loop.EdgeIds[k], partId);
             return new SubmapFace(faceId, loop.VertexNodeIds.ToArray(), edgeIds, loop.EdgeDirections.ToArray(),
                                   loop.VertexAnglesDeg.ToArray(), loop.EdgeTurns == null ? null : loop.EdgeTurns.ToArray(),
-                                  holes, loop.IsRound, loop.HasUnequalRoundEdges);
+                                  holes, loop.IsRound, loop.HasUnequalRoundEdges)
+            { HasSearchedTurns = loop.HasSearchedTurns };
         }
         /// <summary>
         /// The ring faces with gmsh topology ids, other than the structured faces already found: of the shells, or, where
@@ -5683,7 +5927,9 @@ namespace CaeMesh
                 BasePart part = _parts[partName];
                 if (faceTopologyIds == null && part.PartType != PartType.Shell) continue;
                 //
-                foreach (var face in RingFaceDetector.Detect(this, part))
+                Func<int, bool> isWanted = null;
+                if (faceTopologyIds != null) isWanted = i => faceTopologyIds.Contains(GmshTopologyId(i, part.PartId));
+                foreach (var face in RingFaceDetector.Detect(this, part, isWanted))
                 {
                     int faceId = GmshTopologyId(face.FaceId, part.PartId);
                     if (transfiniteFaceIds.Contains(faceId)) continue;
@@ -5702,19 +5948,21 @@ namespace CaeMesh
             return ringFaces.ToArray();
         }
         /// <summary>
-        /// The tube faces of the shells with gmsh topology ids. A face closed along a seam is never one of the structured
-        /// faces found before.
+        /// The tube faces of the shells with gmsh topology ids; where faceTopologyIds is given, those faces of any part. A
+        /// face closed along a seam is never one of the structured faces found before.
         /// </summary>
-        private TubeFace[] GetTubeFacesForGmsh(string[] partNames)
+        private TubeFace[] GetTubeFacesForGmsh(string[] partNames, HashSet<int> faceTopologyIds)
         {
             List<TubeFace> tubeFaces = new List<TubeFace>();
             foreach (var partName in partNames)
             {
                 BasePart part = _parts[partName];
-                if (part.PartType != PartType.Shell) continue;
+                if (faceTopologyIds == null && part.PartType != PartType.Shell) continue;
                 //
                 foreach (var face in TubeFaceDetector.Detect(this, part))
                 {
+                    if (faceTopologyIds != null && !faceTopologyIds.Contains(GmshTopologyId(face.FaceId, part.PartId)))
+                        continue;
                     int[] firstRimEdgeIds = new int[face.FirstRimEdgeIds.Length];
                     for (int k = 0; k < firstRimEdgeIds.Length; k++)
                         firstRimEdgeIds[k] = GmshTopologyId(face.FirstRimEdgeIds[k], part.PartId);
@@ -5730,19 +5978,21 @@ namespace CaeMesh
             return tubeFaces.ToArray();
         }
         /// <summary>
-        /// The cap faces of the shells with gmsh topology ids. A face closed along a seam that ends in a pole is never one
-        /// of the structured faces found before.
+        /// The cap faces of the shells with gmsh topology ids; where faceTopologyIds is given, those faces of any part. A
+        /// face closed along a seam that ends in a pole is never one of the structured faces found before.
         /// </summary>
-        private CapFace[] GetCapFacesForGmsh(string[] partNames)
+        private CapFace[] GetCapFacesForGmsh(string[] partNames, HashSet<int> faceTopologyIds)
         {
             List<CapFace> capFaces = new List<CapFace>();
             foreach (var partName in partNames)
             {
                 BasePart part = _parts[partName];
-                if (part.PartType != PartType.Shell) continue;
+                if (faceTopologyIds == null && part.PartType != PartType.Shell) continue;
                 //
                 foreach (var face in CapFaceDetector.Detect(part))
                 {
+                    if (faceTopologyIds != null && !faceTopologyIds.Contains(GmshTopologyId(face.FaceId, part.PartId)))
+                        continue;
                     int[] rimEdgeIds = new int[face.RimEdgeIds.Length];
                     for (int k = 0; k < rimEdgeIds.Length; k++) rimEdgeIds[k] = GmshTopologyId(face.RimEdgeIds[k], part.PartId);
                     capFaces.Add(new CapFace(GmshTopologyId(face.FaceId, part.PartId),
@@ -6407,21 +6657,51 @@ namespace CaeMesh
         /// <summary>
         /// Which faces of a shell part are meshed by a structured grid, by the one definition all meshers follow, and
         /// with submapped also the faces SubmapFaceDetector, RingFaceDetector, TubeFaceDetector, CapFaceDetector and
-        /// LensFaceDetector find.
+        /// LensFaceDetector find. A face with an edge inside it is among them only with internalEdges, for a mesher
+        /// whose grid follows such an edge.
         /// </summary>
         public bool[] GetTransfiniteShellFaces(BasePart part, TransfiniteThreeSidedEnum threeSided, bool fourSided,
-                                               double transfiniteAngleDeg, bool submapped = false)
+                                               double transfiniteAngleDeg, bool submapped = false,
+                                               bool internalEdges = false)
         {
-            bool[] transfinite = TransfiniteFaceDetector.GetTransfiniteFaceFlags(this, part, threeSided, fourSided,
-                                                                                 transfiniteAngleDeg);
+            Task<SubmapFace[]> submapFaces = null;
+            Task<RingFace[]> ringFaces = null;
+            Task<TubeFace[]> tubeFaces = null;
+            Task<CapFace[]> capFaces = null;
+            Task<LensFace[]> lensFaces = null;
             if (submapped)
             {
-                foreach (var face in SubmapFaceDetector.Detect(this, part, transfiniteAngleDeg))
-                    transfinite[face.FaceId] = true;
-                foreach (var face in RingFaceDetector.Detect(this, part)) transfinite[face.FaceId] = true;
-                foreach (var face in TubeFaceDetector.Detect(this, part)) transfinite[face.FaceId] = true;
-                foreach (var face in CapFaceDetector.Detect(part)) transfinite[face.FaceId] = true;
-                foreach (var face in LensFaceDetector.Detect(this, part, transfiniteAngleDeg))
+                submapFaces = Task.Run(() => SubmapFaceDetector.Detect(this, part, transfiniteAngleDeg));
+                ringFaces = Task.Run(() => RingFaceDetector.Detect(this, part));
+                tubeFaces = Task.Run(() => TubeFaceDetector.Detect(this, part));
+                capFaces = Task.Run(() => CapFaceDetector.Detect(part));
+                lensFaces = Task.Run(() => LensFaceDetector.Detect(this, part, transfiniteAngleDeg));
+            }
+            bool[] transfinite = TransfiniteFaceDetector.GetTransfiniteFaceFlags(this, part, threeSided, fourSided,
+                                                                                 transfiniteAngleDeg,
+                                                                                 submapped && internalEdges);
+            if (!internalEdges)
+            {
+                for (int i = 0; i < transfinite.Length; i++)
+                    transfinite[i] &= !TransfiniteFaceDetector.HasInternalEdges(part.Visualization, i);
+            }
+            if (submapped)
+            {
+                try
+                {
+                    Task.WaitAll(submapFaces, ringFaces, tubeFaces, capFaces, lensFaces);
+                }
+                catch (AggregateException ex)
+                {
+                    throw ex.InnerException;
+                }
+                foreach (var face in submapFaces.Result) transfinite[face.FaceId] = true;
+                foreach (var face in ringFaces.Result) transfinite[face.FaceId] = true;
+                foreach (var face in tubeFaces.Result) transfinite[face.FaceId] = true;
+                foreach (var face in capFaces.Result) transfinite[face.FaceId] = true;
+                foreach (var face in lensFaces.Result) transfinite[face.FaceId] = true;
+                int[] faceIds = Enumerable.Range(0, transfinite.Length).Where(i => !transfinite[i]).ToArray();
+                foreach (var face in SubmapFaceDetector.DetectByTurnSearch(this, part, faceIds))
                     transfinite[face.FaceId] = true;
             }
             return transfinite;
@@ -7135,6 +7415,16 @@ namespace CaeMesh
         public static string GetNextFreeSelectionName<T>(IDictionary<string, T> dictionary, string postFix)
         {
             return dictionary.GetNextNumberedKey(Globals.InternalSelectionName, "_" + postFix);
+        }
+        // The journal, the propagation of a step and the reader of the history results have only the name of a
+        // region to tell a set or a surface made from a selection by, so a name the user gives must not start as one
+        public static string GetReservedNameError(string name)
+        {
+            if (name == null || !name.StartsWith(Globals.InternalSelectionName, StringComparison.OrdinalIgnoreCase))
+                return null;
+            //
+            return "The name cannot start with '" + Globals.InternalSelectionName + "', which is reserved for the " +
+                   "regions the application makes from a selection: '" + name + "'.";
         }
         //
         public FeNodeSet GetSurfaceNodeSet(string surfaceName)
@@ -10017,37 +10307,15 @@ namespace CaeMesh
         {
             try
             {
-                if (referencePoint.CreatedFrom == FeReferencePointCreatedFrom.OnPoint &&
-                    referencePoint.CreationIds != null &&
-                    referencePoint.CreationIds.Length == 1)
+                if (IsReferencePointCreatedFromSelection(referencePoint))
                 {
-                    Vec3D center = new Vec3D(_nodes[referencePoint.CreationIds[0]].Coor);
-                    referencePoint.X.SetEquationFromValue(center.X, true);
-                    referencePoint.Y.SetEquationFromValue(center.Y, true);
-                    referencePoint.Z.SetEquationFromValue(center.Z, true);
-                }
-                else if (referencePoint.CreatedFrom == FeReferencePointCreatedFrom.BetweenTwoPoints &&
-                         referencePoint.CreationIds != null &&
-                         referencePoint.CreationIds.Length == 2)
-                {
-                    Vec3D v1 = new Vec3D(_nodes[referencePoint.CreationIds[0]].Coor);
-                    Vec3D v2 = new Vec3D(_nodes[referencePoint.CreationIds[1]].Coor);
-                    Vec3D center = (v1 + v2) * 0.5;
-                    referencePoint.X.SetEquationFromValue(center.X, true);
-                    referencePoint.Y.SetEquationFromValue(center.Y, true);
-                    referencePoint.Z.SetEquationFromValue(center.Z, true);
-                }
-                else if (referencePoint.CreatedFrom == FeReferencePointCreatedFrom.CircleCenter &&
-                         referencePoint.CreationIds != null &&
-                         referencePoint.CreationIds.Length == 3)
-                {
-                    Vec3D v1 = new Vec3D(_nodes[referencePoint.CreationIds[0]].Coor);
-                    Vec3D v2 = new Vec3D(_nodes[referencePoint.CreationIds[1]].Coor);
-                    Vec3D v3 = new Vec3D(_nodes[referencePoint.CreationIds[2]].Coor);
-                    Vec3D.GetCircle(v1, v2, v3, out double r, out Vec3D center, out Vec3D axis);
-                    referencePoint.X.SetEquationFromValue(center.X, true);
-                    referencePoint.Y.SetEquationFromValue(center.Y, true);
-                    referencePoint.Z.SetEquationFromValue(center.Z, true);
+                    double[] center = GetReferencePointCoorFromCreationIds(referencePoint);
+                    if (center != null)
+                    {
+                        referencePoint.X.SetEquationFromValue(center[0], true);
+                        referencePoint.Y.SetEquationFromValue(center[1], true);
+                        referencePoint.Z.SetEquationFromValue(center[2], true);
+                    }
                 }
                 else if (referencePoint.CreatedFrom == FeReferencePointCreatedFrom.BoundingBoxCenter ||
                          referencePoint.CreatedFrom == FeReferencePointCreatedFrom.CenterOfGravity)
@@ -10089,6 +10357,30 @@ namespace CaeMesh
             catch (Exception ex)
             {
             }
+        }
+        private static bool IsReferencePointCreatedFromSelection(FeReferencePoint referencePoint)
+        {
+            return referencePoint.CreatedFrom == FeReferencePointCreatedFrom.OnPoint ||
+                   referencePoint.CreatedFrom == FeReferencePointCreatedFrom.BetweenTwoPoints ||
+                   referencePoint.CreatedFrom == FeReferencePointCreatedFrom.CircleCenter;
+        }
+        private double[] GetReferencePointCoorFromCreationIds(FeReferencePoint referencePoint)
+        {
+            int numberOfNodes;
+            if (referencePoint.CreatedFrom == FeReferencePointCreatedFrom.OnPoint) numberOfNodes = 1;
+            else if (referencePoint.CreatedFrom == FeReferencePointCreatedFrom.BetweenTwoPoints) numberOfNodes = 2;
+            else if (referencePoint.CreatedFrom == FeReferencePointCreatedFrom.CircleCenter) numberOfNodes = 3;
+            else return null;
+            //
+            if (referencePoint.CreationIds == null || referencePoint.CreationIds.Length != numberOfNodes) return null;
+            //
+            double[] coor = GetPointFromNodeIds(referencePoint.CreationIds);
+            if (coor == null) return null;
+            foreach (var value in coor)
+            {
+                if (double.IsNaN(value) || double.IsInfinity(value)) return null;
+            }
+            return coor;
         }
         public void UpdateCoordinateSystem(CoordinateSystem coordinateSystem)
         {
@@ -10155,6 +10447,9 @@ namespace CaeMesh
                 Vec3D v1 = new Vec3D(_nodes[nodeIds[0]].Coor);
                 Vec3D v2 = new Vec3D(_nodes[nodeIds[1]].Coor);
                 Vec3D v3 = new Vec3D(_nodes[nodeIds[2]].Coor);
+                Vec3D v12 = v2 - v1;
+                Vec3D v13 = v3 - v1;
+                if (Vec3D.CrossProduct(v12, v13).Len <= 1E-6 * v12.Len * v13.Len) return null;
                 Vec3D.GetCircle(v1, v2, v3, out double r, out Vec3D center, out Vec3D axis);
                 return center.Coor;
             }

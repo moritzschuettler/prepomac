@@ -50,7 +50,7 @@ The root object available in the Python console is `pmx`.
   are view state rather than model items, and an annotation is removed and added again.
 - Names follow one pattern across the API. A count is `number_of_*` (`number_of_frequencies`,
   `number_of_cpus`), an angle in degrees ends in `_deg` (`angle_deg`, `edge_angle_deg`, `rotate_angle_deg`,
-  `transfinite_angle_deg`, `azimuth_deg`), the step of a results file is `step_id`, and a point, a direction
+  `transfinite_min_angle_deg`, `azimuth_deg`), the step of a results file is `step_id`, and a point, a direction
   or a centre is one list rather than one argument per coordinate (`center=[x, y]`,
   `axis_point=[x, y, z]`).
 - The collection verbs `hide`, `show`, `remove` and `duplicate` take `names`, a name or a list of names.
@@ -985,15 +985,15 @@ rejects a setup item without creation data. The target follows the item type, as
 | Member | Description |
 | --- | --- |
 | `add_meshing_parameters(name, selection, ...)` | Meshing parameters. Every value that is not given keeps the application default. |
-| `add_local_mesh_size(name, selection, element_size=None, number_of_elements=None)` | A local mesh size. Exactly one of the two values is given. The mesh keeps it or `generate` refuses the part, naming the conflict: an element size outside the minimum and the maximum element size of the meshing parameters, a number of elements that makes them shorter than the minimum, and sizes a structured grid or a sweep cannot keep on the edges it links are refused, never changed. A number of elements coarser than the maximum element size is kept. |
+| `add_local_mesh_size(name, selection, element_size=None, number_of_elements=None)` | A local mesh size. Exactly one of the two values is given. The mesh keeps it or `generate` refuses the part, naming the conflict: an element size outside the minimum and the maximum element size of the meshing parameters, a number of elements that makes them shorter than the minimum, and sizes a structured grid or a sweep cannot keep on the edges it links are refused, never changed. A number of elements coarser than the maximum element size is kept, and so is a single element on an edge shorter than the minimum. |
 | `add_shell_mmg(name, selection, ...)` | An MMG shell mesh item. It selects MMG for STL shell parts and defines its geometry approximation. |
 | `add_thicken_shell_mesh(name, selection, thickness, number_of_layers=1, offset=0, keep_model_edges=False)` | Thickens a shell mesh. |
-| `add_netgen_mesh(name, selection, number_of_optimize_steps_2d=None, number_of_optimize_steps_3d=None, quad_dominated=None, transfinite_three_sided=None, transfinite_four_sided=None, transfinite_angle_deg=None)` | A Netgen mesh item for solid and shell parts - tetrahedra on a solid, triangles or a quad-dominated mesh on a shell. The mesh size comes from the meshing parameters; the item carries the settings that apply to Netgen alone; it meshes the 3-sided and 4-sided faces free by default (`transfinite_three_sided='No'`, `transfinite_four_sided=False`). It asks for Netgen on a solid part whose geometry would otherwise be meshed transfinitely or swept. A part meshed by Netgen without this item uses its default values. |
+| `add_netgen_mesh(name, selection, number_of_optimize_steps_2d=None, number_of_optimize_steps_3d=None, quad_dominated=None, transfinite_three_sided=None, transfinite_four_sided=None, transfinite_min_angle_deg=None)` | A Netgen mesh item for solid and shell parts - tetrahedra on a solid, triangles or a quad-dominated mesh on a shell. The mesh size comes from the meshing parameters; the item carries the settings that apply to Netgen alone; it meshes the 3-sided and 4-sided faces free by default (`transfinite_three_sided='No'`, `transfinite_four_sided=False`). It asks for Netgen on a solid part whose geometry would otherwise be meshed transfinitely or swept. A part meshed by Netgen without this item uses its default values. |
 | `add_tetrahedral_gmsh(name, selection, ...)` | A Gmsh tetrahedral mesh item. |
-| `add_shell_gmsh(name, selection, ...)` | A Gmsh shell mesh item. |
+| `add_shell_gmsh(name, selection, ..., boundary_layer=None)` | A Gmsh shell mesh item. `boundary_layer` is `None`, `Holes`, `All` or `Irregular` (default; it is a rule of quads and leaves a mesh without a recombination as it is): the faces meshed free get one row of quads along every boundary loop but the outer one, with the edges inside them, along every edge, or along the sides between their corners (points of the edges where the boundary turns by more than 30°) that break the rule below or that the rows beside them would break, and the free mesh fills the rest; with `Irregular` the structured faces (submapped, transfinite, patch, lens, ring) get their edges turned, or a loop without a corner rows all round, until they keep the rule, a repair kept only when it adds no more irregular inner nodes than it puts nodes at the edges right, a face whose sides cannot all be cleared so, or that would fold or lose more than its floor, keeping its mesh as laid; the structured faces have such rows already. The nodes on the edges and their numbers stay; only inner nodes are added. A corner below 135° in one quad keeps one quad and one beyond 225° fans out into three quads; the row is left out at the free end of an edge inside a face, where a seam leaves a loop and where a face is one element thin, the triangles ending it joined into quads on a patch around them under the quad-dominant recombination (a face whose triangles cannot all be joined keeps its free mesh), and a full-quad one lays only the loops with nothing left out. Edges are turned before and after the rows, up to three at a time, so that every node of an edge with rows lies in max(1, round(angle / 90°)) elements (either number within 0.1 of half way, as at 135°) and the other nodes of the elements at it in four. Rows that fold or would lower the worst corner of a face below 0.45 and 80 % of that of its free mesh (or below the free mesh's own worst corner when that is lower) are left out around the worst elements and laid again; a face that still does keeps the free mesh and the output says why. With `Irregular` a face keeps its mesh as gmsh or the structured mesher left it unless the changed one holds 0.5 and 90 % of its worst corner (or the original worst corner when that is lower) and, where it adds elements or lowers that corner, leaves fewer nodes off the rule; the output then has one line for the part, as "Boundary rows: 3 faces changed, 5 keep their mesh.", and none when every face keeps the rule. |
 | `add_transfinite_mesh(name, selection, allow_pyramid_elements=False, ...)` | A Gmsh transfinite mesh item. |
-| `add_sweep_mesh(name, selection, number_of_global_smooth_steps=0, ...)` | A Gmsh sweep mesh item. The selection names the source surfaces; the model derives the sweep direction, the centre, the side surfaces and the layer edges from them. A part selection - a solid or a compound of solids - lets the model find the source surfaces itself. Either selection may span several parts that stand apart from each other, and each of them is then swept on its own. A cell of a compound the sweep cannot reach is meshed by tetrahedra, by Netgen, with a pyramid on every quadrilateral a swept cell leaves on the face they share, rather than refusing the compound, and the output window says why each such cell is left out - what keeps a cell that sweeps on its own from sweeping with the others, or why it cannot be swept at all; a compound all of whose cells sweep is swept as before. A part selection also revolves a solid, or a cell of a compound, that the sweep between two ends cannot reach and that is turned about an axis its source touches: its source is turned through equal layers, and the elements beside the axis collapse into wedges, pyramids and tetrahedra. A wall of a revolved cell may be split along the revolution, by the faces of a neighbour standing on it, and the layers then end at the angles of the split. Revolved cells about one axis are turned the same way round, so that the target of one is the source of the next; a revolved cell shares its walls with other revolved cells and with swept cells, whose counts are settled with its own, hands its surfaces on as the sources of swept cells, and is revolved from the target of a swept cell, which is meshed before it. A swept cell ending on the target of a revolved cell is swept the other way round, from it, when its other end is free or the source of a revolved cell. Swept and revolved cells may form a ring, as the sides and the corners of a frame do; a swept cell closes it, ending on the meshed source of the cell after it. A cell that could be swept as well as revolved is swept, unless its sweep meets a revolved cell in any other way: it then follows that cell and is revolved about the same axis, and the cells it touches follow it in turn. A cell a revolved cell would share a surface with in any other way leaves it to tetrahedra. `symmetry` is `Automatic` (the default for a new item) or `Off`: with `Automatic`, a compound whose cells are mirror images across the planes it is split on sweeps one symmetric piece of its cells and mirrors the mesh onto the others; a cell of the piece the sweep cannot reach is meshed by tetrahedra and mirrored the same way. The symmetry is used only when every cell has a mirror image, every edge of an image is an edge of the cell it is meshed from, and every other mesh setup item selects the images of what it selects; otherwise the compound is swept whole, and when it has a mirror plane the output window says what keeps it from being used - a vertex or edge of one cell its image does not have, named with how far off it is. An item read from a file written before the argument existed has `Off`. The structured sources are the 3-sided and 4-sided faces every mesher structures, by the item's `transfinite_three_sided`, `transfinite_four_sided` and `transfinite_angle_deg`, whether gmsh or QuadWild meshes them: a side may be a chain of edges, a 3-sided source is three blocks of quads around one inner node, or with `transfinite_three_sided="Polar"` the grid collapsed at one corner, which sweeps into hexahedra and a fan of wedges along that corner as a revolution would, opposite sides are balanced to the coarser count together with the walls, and the meshing is refused when numbers of elements set on edges, or the layer counts of a neighbouring block, cannot agree with them. A structured source whose grid folds - a quadrilateral with a corner of 180 degrees or more, from which every swept element would be inverted - is refused with the surface named; a quadrilateral like that in a source the sweep meshes free is split into two triangles, which sweep into wedges. `number_of_global_smooth_steps` is 0 or larger; a negative count is refused. |
-| `add_shell_quad_wild(name, selection, preview=None, smooth=None, alpha=None, triangulation_mesher=None, flow_profile=None, keep_files_on_failure=None, debug_visualization=None, old_algorithm=None, pin_edge_nodes=None, edge_rotations=None, singularity_position=None, number_of_search_rounds=None, boundary_layer=None, transfinite_three_sided=None, transfinite_four_sided=None, transfinite_angle_deg=None)` | A QuadWild shell mesh item. `keep_files_on_failure=True` retains its MeshBatch folder when a QuadWild stage or mesh validation fails. `debug_visualization=True` adds the QuadWild patches as parts, the irregular, prescribed, patch-corner and seam nodes as node sets, the sheets of a shell compound as element sets, and the cross field and feature lines as wire parts; with `preview=True` it shows the traced triangle patches. `old_algorithm=True` meshes without the QuadWild patch layout and mesh quality improvements, for comparison. `pin_edge_nodes=True` keeps every triangulation node on the model edges, as a sweep source meshed after the 1D mesh would need, for comparison. `edge_rotations=True` turns on the quality-driven edge rotations, which change the connectivity where the quads are poor; by default they are off and the connectivity of the quad generation is kept. `singularity_position` (0 = off, 2 to 4 worth testing) weighs placing the irregular node of every 3-, 5- or 6-sided patch where its separatrices fit the patch geometry, for comparison. `number_of_search_rounds` (0 = off) is the number of rounds of the search over the element counts of the patch sides; every round tries the sides of the three worst patches at one or two elements more or fewer and keeps the best change, at the cost of a quantisation and a full smoothing per trial. `boundary_layer` is `None` (default), `Holes` (one ring of regular quads around every closed edge loop without corners) or `All` (along every model edge; helps fine meshes, can hurt coarse ones and shell compounds). `transfinite_three_sided` (`Mapped` by default, `Polar` or `No`) and `transfinite_four_sided` (`True` by default) take the model faces with 3 and 4 sides whose corner angles lie between 180° minus `transfinite_angle_deg` (degrees, default 135) and `transfinite_angle_deg` out of the QuadWild patch layout and mesh them as structured grids (4 sides) or three structured blocks around one inner node (3 sides), or with `Polar` the grid collapsed at one corner, whose cells there are a fan of triangles and whose side across from it QuadWild gives an even count, like the transfinite faces of gmsh; QuadWild still chooses their element counts together with the rest of the mesh and gives the opposite sides of a 4-sided face equal counts. A sweep source meshed by QuadWild follows the transfinite settings of its sweep mesh item. `preview=True` shows the triangulation without running QuadWild, so, as in the dialog, `smooth`, `alpha`, `flow_profile`, `boundary_layer` and the three transfinite settings are refused naming `preview` and left out of `get_settings` and the journal while it is on. Every value that is not given keeps the application default. |
+| `add_sweep_mesh(name, selection, number_of_global_smooth_steps=0, ...)` | A Gmsh sweep mesh item. The selection names the source surfaces; the model derives the sweep direction, the centre, the side surfaces and the layer edges from them. A part selection - a solid or a compound of solids - lets the model find the source surfaces itself. Either selection may span several parts that stand apart from each other, and each of them is then swept on its own. A cell of a compound the sweep cannot reach is meshed by tetrahedra, by Netgen, with a pyramid on every quadrilateral a swept cell leaves on the face they share, rather than refusing the compound, and the output window says why each such cell is left out - what keeps a cell that sweeps on its own from sweeping with the others, or why it cannot be swept at all; a compound all of whose cells sweep is swept as before. A part selection also revolves a solid, or a cell of a compound, that the sweep between two ends cannot reach and that is turned about an axis its source touches: its source is turned through equal layers, and the elements beside the axis collapse into wedges, pyramids and tetrahedra. A wall of a revolved cell may be split along the revolution, by the faces of a neighbour standing on it, and the layers then end at the angles of the split. Revolved cells about one axis are turned the same way round, so that the target of one is the source of the next; a revolved cell shares its walls with other revolved cells and with swept cells, whose counts are settled with its own, hands its surfaces on as the sources of swept cells, and is revolved from the target of a swept cell, which is meshed before it. A swept cell ending on the target of a revolved cell is swept the other way round, from it, when its other end is free or the source of a revolved cell. Swept and revolved cells may form a ring, as the sides and the corners of a frame do; a swept cell closes it, ending on the meshed source of the cell after it. A cell that could be swept as well as revolved is swept, unless its sweep meets a revolved cell in any other way: it then follows that cell and is revolved about the same axis, and the cells it touches follow it in turn. A cell a revolved cell would share a surface with in any other way leaves it to tetrahedra. `symmetry` is `Automatic` (the default for a new item) or `Off`: with `Automatic`, a compound whose cells are mirror images across the planes it is split on sweeps one symmetric piece of its cells and mirrors the mesh onto the others; a cell of the piece the sweep cannot reach is meshed by tetrahedra and mirrored the same way. The symmetry is used only when every cell has a mirror image, every edge of an image is an edge of the cell it is meshed from, and every other mesh setup item selects the images of what it selects; otherwise the compound is swept whole, and when it has a mirror plane the output window says what keeps it from being used - a vertex or edge of one cell its image does not have, named with how far off it is. An item read from a file written before the argument existed has `Off`. The structured sources are the 3-sided and 4-sided faces every mesher structures, by the item's `transfinite_three_sided`, `transfinite_four_sided` and `transfinite_min_angle_deg`, whether gmsh or QuadWild meshes them: a side may be a chain of edges, a 3-sided source is three blocks of quads around one inner node, or with `transfinite_three_sided="Polar"` the grid collapsed at one corner, which sweeps into hexahedra and a fan of wedges along that corner as a revolution would, opposite sides are balanced to the coarser count together with the walls, and the meshing is refused when numbers of elements set on edges, or the layer counts of a neighbouring block, cannot agree with them. A structured source whose grid folds - a quadrilateral with a corner of 180 degrees or more, from which every swept element would be inverted - is refused with the surface named; a quadrilateral like that in a source the sweep meshes free is split into two triangles, which sweep into wedges. `number_of_global_smooth_steps` is 0 or larger; a negative count is refused. |
+| `add_shell_quad_wild(name, selection, preview=None, smooth=None, alpha=None, triangulation_mesher=None, flow_profile=None, keep_files_on_failure=None, debug_visualization=None, old_algorithm=None, pin_edge_nodes=None, edge_rotations=None, singularity_position=None, number_of_search_rounds=None, boundary_layer=None, transfinite_three_sided=None, transfinite_four_sided=None, transfinite_min_angle_deg=None)` | A QuadWild shell mesh item. `keep_files_on_failure=True` retains its MeshBatch folder when a QuadWild stage or mesh validation fails. `debug_visualization=True` adds the QuadWild patches as parts, the irregular, prescribed, patch-corner and seam nodes as node sets, the sheets of a shell compound as element sets, and the cross field and feature lines as wire parts; with `preview=True` it shows the traced triangle patches. `old_algorithm=True` meshes without the QuadWild patch layout and mesh quality improvements, for comparison. `pin_edge_nodes=True` keeps every triangulation node on the model edges, as a sweep source meshed after the 1D mesh would need, for comparison. `edge_rotations=True` turns on the quality-driven edge rotations, which change the connectivity where the quads are poor; by default they are off and the connectivity of the quad generation is kept. `singularity_position` (0 = off, 2 to 4 worth testing) weighs placing the irregular node of every 3-, 5- or 6-sided patch where its separatrices fit the patch geometry, for comparison. `number_of_search_rounds` (0 = off) is the number of rounds of the search over the element counts of the patch sides; every round tries the sides of the three worst patches at one or two elements more or fewer and keeps the best change, at the cost of a quantisation and a full smoothing per trial. `boundary_layer` is `None` (default), `Holes` (one ring of regular quads around every closed edge loop without corners) or `All` (along every model edge; helps fine meshes, can hurt coarse ones and shell compounds). `transfinite_three_sided` (`Mapped` by default, `Polar` or `No`) and `transfinite_four_sided` (`True` by default) take the model faces with 3 and 4 sides whose corner angles lie between `transfinite_min_angle_deg` (degrees, default 30) and 180° minus it out of the QuadWild patch layout and mesh them as structured grids (4 sides) or three structured blocks around one inner node (3 sides), or with `Polar` the grid collapsed at one corner, whose cells there are a fan of triangles and whose side across from it QuadWild gives an even count, like the transfinite faces of gmsh; QuadWild still chooses their element counts together with the rest of the mesh and gives the opposite sides of a 4-sided face equal counts. A sweep source meshed by QuadWild follows the transfinite settings of its sweep mesh item. `preview=True` shows the triangulation without running QuadWild, so, as in the dialog, `smooth`, `alpha`, `flow_profile`, `boundary_layer` and the three transfinite settings are refused naming `preview` and left out of `get_settings` and the journal while it is on. Every value that is not given keeps the application default. |
 | `replace_meshing_parameters`, `replace_local_mesh_size`, `replace_shell_mmg`, `replace_thicken_shell_mesh`, `replace_netgen_mesh`, `replace_tetrahedral_gmsh`, `replace_shell_gmsh`, `replace_transfinite_mesh`, `replace_sweep_mesh`, `replace_shell_quad_wild` | Every `add_*` has a matching `replace_*` taking `old_name` first, then an optional `name` and `selection`, then the same arguments. A value that is not given is kept, and the region survives a replacement that does not name a new selection. |
 
 A `replace_*` edits one item type: naming an item of another type is refused, saying which `add_*` made it - `The mesh setup item 'X' is made by add_netgen_mesh, so replace_sweep_mesh cannot replace it.`
@@ -1024,7 +1024,7 @@ ignores it and the dialog does not show it, so the API does not take it.
 `merge_cells`, `True` by default, meshes each part a split cut as one mesh part; `False` keeps its
 cells as separate, conforming mesh parts, so they can carry different sections. The Netgen settings
 `number_of_optimize_steps_2d`, `number_of_optimize_steps_3d`, `quad_dominated`, `transfinite_three_sided`,
-`transfinite_four_sided` and `transfinite_angle_deg` belong to `add_netgen_mesh`. `transfinite_three_sided`
+`transfinite_four_sided` and `transfinite_min_angle_deg` belong to `add_netgen_mesh`. `transfinite_three_sided`
 (`No` by default, `Mapped` or `Polar`) and `transfinite_four_sided` (off by default) mesh the 3-sided and the
 4-sided faces every mesher structures as structured grids - a 3-sided face as three blocks of quads around one
 inner node, or with `Polar` the grid collapsed at one corner with triangles there - with quads when `quad_dominated` is set and triangles otherwise. Opposite sides are balanced to the coarser count where the counts are close: an edge
@@ -1049,16 +1049,16 @@ Before that, every value is checked against the range the model holds it to, and
 the argument rather than clamped, moved or passed on: `max_size` and `min_size` at least 0; `factor_max`, `factor_min`
 and `grading` larger than 0 and at most 1; `elements_per_edge` and `elements_per_curve` larger than 0;
 `element_size` larger than 0 and `number_of_elements` at least 1; `number_of_optimize_steps_2d` and `number_of_optimize_steps_3d`
-at least 0; the Netgen `transfinite_angle_deg` between 0 and 180, both excluded, and the QuadWild one from 90 to 180 (the Gmsh
-items and their dialog take any finite `transfinite_angle_deg` and `recombine_min_quality`: a face keeps its
-transfinite constraint while its corner angles lie between 180 minus the angle and the angle, so 180 or more keeps it
+at least 0; the Netgen `transfinite_min_angle_deg` between 0 and 180, both excluded, and the QuadWild one from 0 to 90 (the Gmsh
+items and their dialog take any finite `transfinite_min_angle_deg` and `recombine_min_quality`: a face keeps its
+transfinite constraint while its corner angles lie between the angle and 180 minus it, so 0 or less keeps it
 on every face);
 `hausdorff` and `relative_hausdorff` larger than 0; `thickness` larger than 0 and `number_of_layers` at least 1;
 `quad_wild_alpha` of a sweep from 0 to 1; `singularity_position` and `number_of_search_rounds` at least 0. A value the
 item does not use in the state it ends up with is refused before its range, naming the argument that would make it
 used: the factors against `relative_size`, the two Hausdorff distances of a shell MMG item against `relative_size`,
 the QuadWild settings of a sweep against `algorithm_2d`, the `recombine_min_quality` of a Gmsh item against
-`algorithm_recombine='None'`, the `transfinite_angle_deg` of a Gmsh, Netgen or QuadWild item against
+`algorithm_recombine='None'`, the `transfinite_min_angle_deg` of a Gmsh, Netgen or QuadWild item against
 `transfinite_three_sided='No'` together with `transfinite_four_sided=False` (and, for `shell_gmsh` and
 `sweep_mesh`, `transfinite_submapped=False`), and the `smooth`, `alpha`,
 `flow_profile`, `boundary_layer` and transfinite settings of a QuadWild shell item against `preview=True`, which
@@ -1084,20 +1084,21 @@ item, with one exception: the transfinite mesh also takes `algorithm_2d` and `al
 hidden, because they set the mesh size the 2D algorithm needs and mesh the faces and volumes it does not structure.
 A shell has no volume and a sweep builds its volume mesh itself, so neither takes `algorithm_3d`.
 `recombine_min_quality` is shown and taken only while `algorithm_recombine` is not `None`, and
-`transfinite_angle_deg` only while `transfinite_three_sided` is not `No` or `transfinite_four_sided` is `True`, or,
+`transfinite_min_angle_deg` only while `transfinite_three_sided` is not `No` or `transfinite_four_sided` is `True`, or,
 for `shell_gmsh` and `sweep_mesh`, `transfinite_submapped` is `True`.
 `merge_faces` belongs to `shell_gmsh` and is `False` by default. It meshes the faces that join at less than
 `merge_angle_deg` (20 by default, above 0 and below 90) as one surface each, in regions that are discs and no larger
 than `merge_max_size` (0, the default, stands for 36 maximum element sizes), so that the edges inside a region carry no
 nodes; the edges of one boundary between two regions are meshed as one curve. An edge with a local mesh size stays an
-edge of the mesh. No face is structured while it is on, `QuadDominant` recombines as `Blossom`, and the nodes of a
+edge of the mesh. No face is structured and no
+`boundary_layer` is laid while it is on, `QuadDominant` recombines as `Blossom`, and the nodes of a
 region lie on the mesh gmsh flattens the region from, not exactly on the CAD faces. `merge_angle_deg` and
 `merge_max_size` are shown and taken only while `merge_faces` is `True`.
 `transfinite_submapped` belongs to `shell_gmsh` and `sweep_mesh` and is `True` by default, like `transfinite_four_sided`; an item
 read from a file written before the setting existed has it `False`. It meshes as a structured grid every face whose
 vertices are all ends, sides or corners by the interior angle of the face there: an end
-from 180 degrees minus `transfinite_angle_deg` to `transfinite_angle_deg`, a corner from 360 degrees minus it to 180
-degrees plus it, and a side between, the ends outnumbering the corners by four and at least one corner, such as L, T,
+from `transfinite_min_angle_deg` to 180 degrees minus it, a corner from 180 degrees plus it to 360 degrees minus
+it, and a side between, the ends outnumbering the corners by four and at least one corner, such as L, T,
 U, plus and staircase shaped faces. A face this rule leaves out is classified again by the turns of its vertices and of
 its edges, so that a fillet, which turns a corner in its middle, and a chamfer, whose two vertices each turn by half a
 corner, are taken as well: a filleted or chamfered L or U, a rectangle with rounded corners, a five-sided house. A
@@ -1107,7 +1108,18 @@ sides. A face may have holes with corners - a rectangular tube or box section, a
 L-shaped or filleted cut-outs, a slot - each classified by the same rules, its corners turning the other way, and placed
 in the grid where it lies; its outer loop then needs no corner. A round hole - one closed edge, two half circles or four
 quarters of equal length - is a square in the grid with its corners at 45 degrees, so it carries a multiple of four
-elements, as many on each of its edges, and bolt holes, a plate with a round hole or an L bracket with one are taken. A
+elements, as many on each of its edges, and a circle of arcs of unequal length, as the vertex of a neighbouring solid
+leaves it, is one as well, its arcs sharing the elements by their lengths; bolt holes, a plate with a round hole or an L bracket with one are taken.
+Where no number set on an edge and no other face asks otherwise it carries a multiple of eight, an even number on
+each side of the square: a hole that starts on a direction of the grid then has a node at every corner of the
+square, and its elements are not skewed around it.
+A round hole with room beside it - at least one and a half lengths of its elements to the nearest other loop of the
+face - is meshed with a ring of elements around it, as thick as its elements are long and no thicker than half of that
+room: every node of the hole is then shared by two elements, and the four nodes where five elements meet, which a
+round hole in a grid cannot do without, lie on the outer side of the ring instead of on the hole. A hole with
+at least one and a half maximum element sizes of room asks for as many elements as keep those on the outer side of the
+ring, which is longer than the hole, at the maximum element size, where its curvature has not given it as many
+already; a number of elements or an element size set on its edges is kept. A
 hole turned off the outline by more than 20 degrees from a multiple of 90, such as a diamond, an elliptic hole, and a
 disc are not submapped. A face of exactly two loops that run roughly parallel - an annulus, a washer, an elliptic ring,
 a tube with or without corner radii, a plate with a large bore, a diamond or an elliptic hole - is meshed as a ring
@@ -1120,7 +1132,61 @@ other one to one, each pair carries the same number, otherwise only the two loop
 loop carries over to the other, and numbers that make the two unequal leave the face free. A shell face that is both
 a ring and submapped keeps its lattice when every loop has sharp corners. The other faces that qualify for both use
 their ring when both the smallest and mean distances between loops are below 1.5 element sizes, and their lattice
-otherwise. A face of `shell_gmsh` closed along exactly one seam
+otherwise. A ring that is the source of a sweep stays a ring where the vertices of the other end split the edges of
+its loops, with only the two loops carrying the same number. A face of `shell_gmsh` laid as a grid - with three or
+four sides, submapped, a ring, a tube, a cap or a lens face, plane or curved - keeps its grid when an edge lies inside
+the face, such as the edge a rib stands on: the grid is laid as if the edge were not there, the line of the grid
+nearest to the edge becomes the edge, and the other inner nodes move with it and are smoothed. An edge inside takes
+elements as long as those on the boundary of its face are in the mean, one at least, unless a number is set on it. A
+face whose grid has no line within 40 degrees of the edge with that number of elements, as with an edge at 45 degrees
+to the grid, or whose grid would fold or fall below a scaled Jacobian of 0.5 there, is meshed free, and the output
+says why. A face meets its seam from both sides as it does an edge inside it; the two are told apart by what they
+join, a seam joining two boundary loops. On a surface that can have a pole - a cone, a sphere, a torus, a surface of
+revolution, a spline surface - a seam may end at a pole, where it cannot be told from an edge inside the face, so a
+face of such a surface with an edge inside it is meshed free; planes, cylinders and surfaces of extrusion have no
+pole. The grid gmsh lays itself for a polar three-sided face does not follow an edge inside. A face of one loop that
+none of these kinds takes - one with five right angles, or with corners of 135 degrees - is tried as a submapped face
+with turns found by search: every vertex that is not straight may be an end, lie on a side or be a corner of the
+lattice where that leaves its elements a corner of 0.5 at least, the turns must close the lattice, and the best grid
+is kept when it reaches 0.5 and its elements are evenly sized: the sides of each direction of the lattice may be at
+most 1.5 times as long on one side as on the other, and its largest elements at most 2 times as long as its
+smallest. Such a face takes the numbers of elements the structured faces beside it carry and is meshed free when it
+cannot. With the submapping on, a face of five, six or seven corners is laid as that many blocks of quads around one
+inner node, as a three-sided face is laid as three, whatever the setting of the three-sided faces: side k carries the
+inner lines k - 1 and k + 1, so five or seven sides need an even total and six two even triples, and the sides are
+asked for the numbers that make the blocks even. A face whose sides leave an inner line no length is tried by the
+search instead. A plane face that none of these kinds takes - one with round holes, a concave arc or a notch - may be
+split by straight cuts into patches, each laid as a lattice, or around its one hole as an annulus: a face that is its
+own mirror image is cut along its mirror line first and both halves are split alike, a hole gets four spokes to the
+edges around it, a concave arc spokes along its normals, two holes a cut across the gap between them, and a reflex
+corner a cut along or across its edges. The cuts and the parts of the edges they split take their numbers of elements
+in the balance with the structured faces; a face whose patches the balance cannot keep, or whose mesh would fold or
+have a quad corner of a scaled Jacobian below 0.3, is meshed free ("Patches: Surface N is meshed free - reason"). With a
+recombination the patches, and a transition strip, must also reach 0.5 and 90 % of the worst corner of the free mesh
+the face keeps without them (turned into quads only under the quad-dominant recombination), both measured against the
+normals of the surface; a free mesh that keeps triangles asks for 0.5 alone. A
+curved face - a cylinder, a cone, a sphere, a torus, a B-spline or any other surface - is split the same way in a flat
+chart of it: its triangulation is laid in the plane by the least squares conformal map, which is kept when no triangle
+turns over in it and none changes its shape by more than 1.5 or its size by more than 2; the patches laid in the chart
+are placed back on the surface and judged there. A face with a seam has no such chart and is left out. The cuts and
+the edges a curved face may change keep three quarters of their counts. A curved face is meshed free when its plan,
+or the mesh laid on it, puts at a node of the boundary another number of elements than the boundary rule gives the
+angle there in space (two at a smooth point, one at a corner up to about 126 degrees), whether a round hole is one
+edge or several. A curved face of four corners that stand out, whose patches the counts do not
+keep, is laid as one transition strip instead: two opposite sides held at counts that differ by an even number, the
+other two its rows (four at least), and one transition of three elements to one per two elements of difference,
+spread evenly. When one held side has corners inside it, as a crown of several edges, two collar rows run along it
+and turn at each corner with one corner quad, so the corner keeps one element and each row loses one element on
+either side of it; the transitions then run forward or in reverse from the second collar line. A sweep source is
+judged by the same candidates in the same order - a face submapped with turns found by search, then one split into
+patches, plane or curved, or laid as its transition strip - and by the same acceptance, so that a source and the same
+face meshed as a shell on the same edge counts get the same mesh. Its cuts and the parts of its edges are counted in
+the interval assignment of the sweep, where the curved sources and the searched ones join once the others are settled,
+every wall and level kept: their edges keep three quarters of their counts, an edge two of them share keeps its count,
+and a strip keeps the counts of its two held sides. A recombined source that no other block meshes is then brought to
+the boundary rule as a shell face is under the default `Irregular` rows. A
+face of
+`shell_gmsh` closed along exactly one seam
 between exactly two closed rims - a full cylinder, a cone frustum, a pipe bend, a surface of revolution or extrusion of
 a closed profile, also cut obliquely or with its rims split into several edges - is meshed as a tube, a ring that does
 not lie flat: both rims carry the same number of elements N, the seam M, node i of one rim is joined to node i of the
@@ -1166,10 +1232,19 @@ at least, the loop of a face with one corner or none 8 at least, with the other 
 half cylinder carries the count of the cylinder. A thin lens face, whose line would otherwise carry far
 more elements than its length asks for because its sides carry different counts (a flat circular segment, whose arc is
 given more elements than its chord), also asks for equal counts on its two sides, at the weakest tier, which never
-changes a number set on an edge or a structured face. Once its pieces are laid, the nodes inside the face (those of the
-line included) are smoothed together, in the parameters of the surface or in the chart of its one pole, so that the
-grid lines run on smoothly across the line; the smoothed grid is kept only when it is no worse in space, and a face with
-two poles is not smoothed. A lens face is meshed on the nodes of its edges before
+changes a number set on an edge or a structured face. A lens face joins the balance only when its grid, laid first on
+the face alone on the counts it asks for there, is kept; otherwise it is meshed free on the counts its size asks for,
+with the lens message, before it moves any count. So is a thin face whose sides are too unequal for its grid, one side
+carrying more than twice the elements of the other, which the equal counts would raise to about its own (a hook-shaped plate with a short straight back
+edge and a long smooth outline, whose back edge was raised to the count of the outline): its grid would be far finer
+than the size asks either way. Once its pieces are laid, the nodes inside the face (those of the
+line included) are smoothed together on the surface itself, in space, so that the grid lines run on smoothly across
+the line on any surface, a pole or a seam of it no obstacle; the smoothed grid is kept only when it is no worse in
+space. The grid of a submapped, a ring and a 3-sided face on a curved surface is smoothed on the surface the same way
+once it is laid, and only then judged, in space: the flat picture of a curved surface a grid is laid in keeps its
+lengths and angles only roughly, so a grid that folds or looks squeezed there may lie well on the surface. A curved
+face turned into quads is converted on the surface itself as well, a plane one in its plane. A lens face is meshed on
+the nodes of its edges before
 gmsh meshes the other surfaces, like a cap; numbers set on its edges that leave an odd sum, a side below 4 or a loop of
 one corner or none below 8, and a grid that would fold or have a quad corner below 0.2, leave it to gmsh, meshed free
 ("Lens mapping: Surface N is meshed free - reason"). A lens face that is submapped as well (a planar half disc, a
@@ -1189,8 +1264,8 @@ one quad per piece; a reentrant vertex that is no pole leaves the face free as b
 Under `algorithm_2d='QuasiStructuredQuad'` a lens face is left to gmsh.
 The corners of the 3-sided, 4-sided and lens faces are judged by the angle between their edges at a vertex, unless the
 interior angle of the face there differs from it by more than 30 degrees - the apex of a cone, round which the face
-turns by its developed angle, or a reentrant vertex - then by the interior angle; a reentrant vertex (above 360 degrees
-minus `transfinite_angle_deg`) makes the face neither 3- nor 4-sided (a dome revolved by 270 degrees is a lens face
+turns by its developed angle, or a reentrant vertex - then by the interior angle; a reentrant vertex (above 180 degrees
+plus `transfinite_min_angle_deg`) makes the face neither 3- nor 4-sided (a dome revolved by 270 degrees is a lens face
 split at its pole). A 3-sided or 4-sided face or a piece of a lens face with a pole of its surface at a corner is mapped
 in a chart that is regular at the pole - the development of a cone, the stereographic projection of a sphere - and in
 the parameters of the surface, the better grid kept; a 3-sided or 4-sided face of `shell_gmsh` with a pole is meshed
@@ -1210,19 +1285,38 @@ concentric arcs of different lengths. A submapped face without a lens fallback c
 interior lattice lines, including those joining its outer boundary and cornered holes or connecting two cornered
 holes. Spacing pairs pass through round holes and the nodes on their rims stay fixed. When the face also has
 cornered holes, placement still includes the round holes in the same order as in the mapper.
+Once the nodes are matched, the round holes of a plane submap are placed in the lattice of the matched nodes, and
+the lattice lines that end on a round hole are moved to even places over the hole, its ring and a clearance of half
+an element of the ring, wherever the matching leaves them free. The lattice is then centred on the hole, also on a
+face whose nodes matched already; the lines beside the hole are evened out with the rest of their edge.
 The mapper places the holes from the meshed boundary, breaking near-ties in offset distance by lattice i then j.
 The outer logical outline uses edge lengths scaled to close the outline. An affine fit maps the hole corners into
 that frame. Aligned planar shell submaps without a round loop or lens fallback place interior nodes at crossings
 of perpendicular lattice lines; a line that a hole or a reentrant corner cuts may lie differently in each piece.
+Any other planar submap without a lens fallback places its inner nodes where its lattice lines cross, each the
+straight line between the two boundary nodes it ends on, when no quad corner of that grid has a scaled Jacobian
+below 0.5. Such a grid is not smoothed, so its lines stay straight, and at right angles where the boundary nodes
+face each other, up to a hole or a fillet; the size of the elements changes there instead. The lines pass through
+the ring around a round hole as if it was not there, and only the nodes at the ring are then moved to suit them:
+those on its outer side and the inner nodes within a quarter of the elements of a side of the hole, less one (a
+hole of 20 to 32 elements has 5 to 8 on a side, so one row of nodes around it, and one of 16 none). The lines bend there alone and are straight beyond.
+Where the straight lines give no such grid, with its rings, the inner nodes are smoothed. On a face without a ring whose
+straight lines run out of it past a curved edge, as past half a hole cut by a split of the part, the smoothed grid is
+kept beside the curved edges and blended, within three times the depth of each edge from its chord, into lattice lines
+laid straight over the chords and bent onto the edges as a transfinite map bends them, so that the lines round the
+edge and run straight beyond it; the blend is kept when nothing folds, its worst scaled Jacobian is at least 0.5 and
+no more than 0.05 below that of the smoothed grid.
 Lean is the arctangent of the mismatch along the sides divided by the distance between facing nodes. Below 5 degrees
 of initial largest lean, a chain keeps a match only if every face bordering a moved edge belongs to a spacing
 chain and the largest remaining lean is at most 0.1 degrees. A moved submap with only cornered loops must reach a
-worst scaled Jacobian of 0.9999. A moved submap with a round hole needs a valid grid whose worst scaled Jacobian
-drops by at most 0.02 from the original valid grid. At or above 5 degrees, the mesher restores the chain if an
+worst scaled Jacobian of 0.9999. A moved submap with a round hole needs a grid of straight lattice lines, or a
+valid grid whose worst scaled Jacobian drops by at most 0.02 from the original valid grid. At or above 5 degrees, the mesher restores the chain if an
 originally accepted submap is refused or its worst scaled Jacobian falls below 0.5 and drops by more than 0.02.
 Vertices, element counts, and nodes on submap turn edges and on the rims of round holes stay fixed. Moved nodes
-keep at least a third of the even spacing between them. Edges owned by other structured meshers or bordering free
-faces less than three elements deep stay fixed.
+keep at least a third of the even spacing between them. The nodes of a moved edge are evened out as far as the
+matching lets them: between two nodes that a match holds in place the others are spaced as the edge was meshed,
+evenly on an edge of one element size, so no wide element is left beside thin ones away from the match. Edges owned
+by other structured meshers or bordering free faces less than three elements deep stay fixed.
 For chains at or above 5 degrees, a submap refused on both boundaries leaves the chain and matching restarts.
 A free face beside a moved edge is trialled on that boundary. If its worst scaled Jacobian falls below 0.5 and by
 more than 0.02 from the original boundary, its edges stay fixed for the rematch. Trials cover None, Simple, Blossom
@@ -1259,17 +1353,30 @@ convex fillet of 8 or more elements or at the ends of a convex half circle of 16
 the output says why; the meshing never fails for it.
 A sweep submaps only its source surfaces, of the blocks swept between two ends, by the rules of its structured
 sources, a source with holes as well, whose inner walls are swept like the outer ones, and meshes a ring source - a
-pipe, a tube, a flange - as a ring by the same choice, and a plane source of one loop with two corners, one or none -
-a disc, an ellipse, a half disc, a teardrop, a stadium - as a lens face, chosen against the submapping as on a shell
-(one with no straight edge is never submapped): the rows that tie the counts
+pipe, a tube, a flange - as a ring by the same choice, and a source of one loop with two corners, one or none -
+a disc, an ellipse, a half disc, a teardrop, a stadium, the lune of a sphere - as a lens face, chosen against the
+submapping as on a shell (one with no straight edge is never submapped): the rows that tie the counts
 of such a source are given up at a price rather than refuse the sweep, also
 when the numbers of elements set on its edges make the grid impossible, and the source is then meshed free with a
-message, as is one whose grid would fold or have a quad corner below 0.2; under
-`algorithm_2d='QuadWild'` a submapped, ring or lens source is left to gmsh. A source of a revolved block, a curved
-source and, under `algorithm_2d='QuasiStructuredQuad'`, a lens source are not structured this way.
+message, as is one whose grid would fold or have a quad corner below 0.2 - judged, as on a shell, on the source alone
+before the interval assignment, so such a source and a thin one with sides too unequal for its grid keep the counts
+their size asks for; under
+`algorithm_2d='QuadWild'` a submapped, ring or lens source is left to gmsh. A curved submapped or ring source and,
+under `algorithm_2d='QuasiStructuredQuad'`, a lens source are not structured this way.
+A submapped source is found and laid as the same face of a shell is: where its loops start and which way they run
+changes nothing, its turns are those a shell face gets (a half circle cut into a side, as half of a round hole split
+by the part, turns twice, so that it has a multiple of four elements), and one whose turns were found by search keeps
+no straight lattice lines and is meshed free, with a message, where its grid is poorer or less even than the search
+asked for; only its numbers of elements are settled with the walls. So are the other choices of a plane source: a
+source of five or six sides is laid as that many blocks of quads around one inner node, a source none of the kinds
+takes is searched for turns before it is split into patches, a thin ring takes precedence over a submap only when the
+submap turns on a curve or has a round loop, the rows along a rounded corner are laid where it has at least four
+elements and not on a face whose turns were found by search (which also keeps the spacing of its edges), and a patch
+source keeps its patches unless they fold or have a quad corner below 0.3.
 `algorithm_recombine` of a Gmsh item is `None`, `Simple`, `Blossom`, `SimpleFullQuad`, `BlossomFullQuad` or
 `QuadDominant`.
-`QuadDominant`, for `shell_gmsh`, meshes like `Blossom` - gmsh then gives every edge it meshes itself an even number of
+`QuadDominant`, the default of a new `add_shell_gmsh` item and of the shell mesh used when no item covers a shell
+part, for `shell_gmsh`, meshes like `Blossom` - gmsh then gives every edge it meshes itself an even number of
 elements - and then turns every face gmsh meshed free - not transfinite, three-sided, submapped, a ring or a tube -
 into quads on the boundary nodes gmsh placed, at the element size asked for, keeping triangles only where quads would
 be the worse elements or the total around the face is odd: the triangles left are paired and merged into quads, its
@@ -1277,6 +1384,8 @@ valences evened out and its nodes smoothed; a pair the merging leaves has its re
 again with quads only or the path between its triangles split along its length, which adds nodes inside the face;
 such a result is kept only when it does not narrow the elements below an aspect of about 10:1 or below what gmsh's mesh
 had, so a narrow face may keep a pair of triangles rather than stretched quads.
+A quad that gmsh made of two triangles on the boundary, with two of its edges on a boundary that runs on and so a
+corner of nearly 180 degrees, is taken apart into those triangles first and they are paired with others.
 Only an even number of elements around a face allows quads only, so the edges of the free faces are balanced to an
 even total around each face where no number set on an edge or structured face holds them, giving way to everything
 else; the balance measures the edges as gmsh meshes them in the end. A face that still has an odd total keeps one
@@ -1294,11 +1403,10 @@ one or none - a disc, a teardrop - a lens face; only one the tube, the cap or th
 A face with an edge or a point inside it is converted with its nodes there kept in place and its edge inside never
 crossed; the edge does not count in the even total, since the face meets it on both sides. A face with a degenerate
 edge (the pole of a sphere, the apex of a cone) that is no cap, lens, 3- or 4-sided face, or a face the cap or the
-lens face leaves free, and on which gmsh left triangles, is converted in its projection on its mean plane or, where
-that folds an element, in the conformal chart round its pole; it has no even total of its own, which the message of
-one left with an odd total says. One that neither
-unfolds, a cap reaching far beyond its equator, one gmsh meshed with quads only, and a face with an edge inside it
-that is closed along a seam are, for now, kept as gmsh meshed them.
+lens face leaves free, and on which gmsh left triangles, is converted on its surface as every curved face, the pole
+one node of it; it has no even total of its own, which the message of one left with an odd total says. One gmsh
+meshed with quads only, and a face with an edge inside it that is closed along a seam are, for now, kept as gmsh
+meshed them.
 A face gmsh meshed with quads only has its valences evened out and its nodes smoothed in the same way, which is kept
 only when it leaves no more irregular inner nodes, no fold and no worse corner.
 Second order elements and the full-quad recombinations work as before; gmsh refuses a full-quad recombination of a
@@ -1310,10 +1418,12 @@ grid is refused keeps gmsh's triangles, with its message), and a free face of su
 fold the transfinite grid) fails the meshing as before. A structured face whose parameter range runs over the seam of
 its periodic surface without being closed (a patch of a cylinder, a cone, a sphere or a torus lying across the seam) is
 meshed as the same face with the seam at an edge.
-`tetrahedral_gmsh` takes `QuadDominant` as `Simple`, and a sweep meshes with it as with `Simple`. A recombined sweep
-turns its free sources into quads in the same way by default, with no setting, and asks the sweep counts for an even
-total around each such source at the weakest tier, so that a block whose free source becomes quads only is swept into
-hexahedra only.
+`tetrahedral_gmsh` takes `QuadDominant` as `Simple`. A sweep with `QuadDominant`, the default of a new
+`add_sweep_mesh` item and what a QuadWild sweep uses for the parts gmsh meshes, has gmsh recombine its sources with the
+simple algorithm and then turns its free sources into quads in the same way as a shell face, asking the sweep counts
+for an even total around each such source at the weakest tier, so that a block whose free source becomes quads only is
+swept into hexahedra only. With `Simple`, as with a shell, the triangles gmsh does not join stay and sweep into
+wedges.
 A part that is its own mirror image is meshed as one, by `shell_gmsh` and by a sweep. Up to three planes
 perpendicular to each other are found from the geometry alone, across which the part as a shape is its own image.
 Its edges need not be split alike on both sides of a plane: where the image of a vertex - the seam of a circle, the
@@ -1352,10 +1462,10 @@ polar face the counts fixed on its sides do not allow is meshed as an ordinary p
 
 | Item | Settings |
 | --- | --- |
-| `tetrahedral_gmsh` | `algorithm_2d`, `algorithm_3d`, `recombine_min_quality`, `algorithm_recombine`, `transfinite_three_sided`, `transfinite_four_sided`, `transfinite_angle_deg`, `optimize_first_order_solid`, `optimize_high_order` |
-| `shell_gmsh` | `algorithm_2d`, `recombine_min_quality`, `algorithm_recombine`, `transfinite_three_sided`, `transfinite_four_sided`, `transfinite_submapped`, `transfinite_angle_deg`, `optimize_first_order_shell`, `merge_faces`, `merge_angle_deg`, `merge_max_size` |
-| `transfinite_mesh` | `allow_pyramid_elements`, `algorithm_2d`, `algorithm_3d`, `recombine`, `transfinite_angle_deg`, `transfinite_three_sided` (`Polar` caps the five-faced cells with the grid gmsh collapses at one corner and fills them with wedges and hexahedra; `Mapped` meshes the caps as three blocks of quads and, recombined, the cells by hexahedra only) |
-| `sweep_mesh` | `number_of_global_smooth_steps`, `algorithm_2d` (a gmsh algorithm, or `QuadWild`: QuadWild meshes the source surfaces with quadrilaterals and chooses the element count of every source edge that no edge mesh size, other sweep block or neighbouring part fixes), `recombine_min_quality`, `algorithm_recombine`, `transfinite_three_sided`, `transfinite_four_sided`, `transfinite_submapped`, `transfinite_angle_deg`, `optimize_first_order_shell`, `elements_per_layer`, `quad_wild_flow_profile`, `quad_wild_alpha`, `quad_wild_smooth`, `symmetry` (`Automatic` or `Off`, see `add_sweep_mesh`). gmsh meshes the walls whichever mesher meshes the sources, so the recombination and optimisation settings apply with either `algorithm_2d`; as in the dialog, the `quad_wild_*` settings are used only with `algorithm_2d='QuadWild'`, refused naming `algorithm_2d` otherwise and left out of `get_settings` |
+| `tetrahedral_gmsh` | `algorithm_2d`, `algorithm_3d`, `recombine_min_quality`, `algorithm_recombine`, `transfinite_three_sided`, `transfinite_four_sided`, `transfinite_min_angle_deg`, `optimize_first_order_solid`, `optimize_high_order` |
+| `shell_gmsh` | `algorithm_2d`, `recombine_min_quality`, `algorithm_recombine`, `transfinite_three_sided`, `transfinite_four_sided`, `transfinite_submapped`, `transfinite_min_angle_deg`, `optimize_first_order_shell`, `boundary_layer`, `merge_faces`, `merge_angle_deg`, `merge_max_size` |
+| `transfinite_mesh` | `allow_pyramid_elements`, `algorithm_2d`, `algorithm_3d`, `recombine`, `transfinite_min_angle_deg`, `transfinite_three_sided` (`Polar` caps the five-faced cells with the grid gmsh collapses at one corner and fills them with wedges and hexahedra; `Mapped` meshes the caps as three blocks of quads and, recombined, the cells by hexahedra only) |
+| `sweep_mesh` | `number_of_global_smooth_steps`, `algorithm_2d` (a gmsh algorithm, or `QuadWild`: QuadWild meshes the source surfaces with quadrilaterals and chooses the element count of every source edge that no edge mesh size, other sweep block or neighbouring part fixes), `recombine_min_quality`, `algorithm_recombine`, `transfinite_three_sided`, `transfinite_four_sided`, `transfinite_submapped`, `transfinite_min_angle_deg`, `optimize_first_order_shell`, `elements_per_layer`, `quad_wild_flow_profile`, `quad_wild_alpha`, `quad_wild_smooth`, `symmetry` (`Automatic` or `Off`, see `add_sweep_mesh`). gmsh meshes the walls whichever mesher meshes the sources, so the recombination and optimisation settings apply with either `algorithm_2d`; as in the dialog, the `quad_wild_*` settings are used only with `algorithm_2d='QuadWild'`, refused naming `algorithm_2d` otherwise and left out of `get_settings` |
 
 A mesh setup item takes the selection its dialog would have recorded, which is also what a session
 journal replays: a whole part mesher - `meshing_parameters`, `shell_mmg`, `shell_gmsh`,
@@ -1383,7 +1493,7 @@ failed = {name: why for name, why in pmx.model.mesh.generate(part.name).items() 
 | `mesher_type` | `None`, `Netgen`, `Mmg`, `Gmsh` or `QuadWild`. |
 | `active`, `valid` | Item state. |
 | `get_geometry_ids()` | The geometry IDs the item was created from, as an `IntList`. |
-| `get_settings()` | The stored mesher settings of this item type, as a `dict[str, Any]`, keyed by the name of the `replace_*` argument that sets each - `max_size`, `min_size`, `element_size`, `number_of_optimize_steps_2d`, `number_of_optimize_steps_3d`, `number_of_search_rounds`, `algorithm_2d`, `algorithm_3d`, `elements_per_layer` for a sweep, `transfinite_angle_deg` - in the form that argument takes: a transfinite mesh reports `recombine` as a `bool`, not the algorithm it picks, and a local mesh size only the one of `element_size` and `number_of_elements` it uses. A setting the item does not use in its current state - a factor of absolute meshing parameters, the Hausdorff distance a shell MMG item does not use, a recombination quality without recombination, a transfinite angle with no face structured, the quadrangulation settings of a QuadWild preview, the QuadWild settings of a gmsh sweep - is left out, as the replace refuses it. Nothing else is returned, so `replace_<type>(name, **item.get_settings())` changes nothing; a list valued setting such as `elements_per_layer` is a Python list. |
+| `get_settings()` | The stored mesher settings of this item type, as a `dict[str, Any]`, keyed by the name of the `replace_*` argument that sets each - `max_size`, `min_size`, `element_size`, `number_of_optimize_steps_2d`, `number_of_optimize_steps_3d`, `number_of_search_rounds`, `algorithm_2d`, `algorithm_3d`, `elements_per_layer` for a sweep, `transfinite_min_angle_deg` - in the form that argument takes: a transfinite mesh reports `recombine` as a `bool`, not the algorithm it picks, and a local mesh size only the one of `element_size` and `number_of_elements` it uses. A setting the item does not use in its current state - a factor of absolute meshing parameters, the Hausdorff distance a shell MMG item does not use, a recombination quality without recombination, a transfinite angle with no face structured, the quadrangulation settings of a QuadWild preview, the QuadWild settings of a gmsh sweep - is left out, as the replace refuses it. Nothing else is returned, so `replace_<type>(name, **item.get_settings())` changes nothing; a list valued setting such as `elements_per_layer` is a Python list. |
 
 ### `Nodes` and `Elements` of the model mesh
 
@@ -1423,9 +1533,10 @@ mesh move with the new mesh when it is meshed again.
 | `set_element_type(part_names, element_type, value)` | Sets one element type slot using command history. A value that names no element type of the slot is refused, and so is `None`. An element kind the part does not contain is refused with an error naming the kinds it has. |
 | `replace_properties(old_name, name=None, color=None, element_types=None)` | Replaces the name, the colour and the element type slots in one call. The element types are a map of the slot name to its value, the way `get_element_types` names them. A value that is not given is kept. An element kind the part does not contain is refused, naming the kinds it has, and so is the value `None`. A color with an alpha below 25 is refused, as by `set_color`. |
 
-`GeometryParts` adds `add_compound`, `regenerate_compound`, `swap_geometries`,
+`GeometryParts` adds `add_compound`, `add_merged_compound`, `regenerate_compound`, `swap_geometries`,
 `convert_shell_to_solid`, `convert_solid_to_shell`, `find_edges_by_angle`, `flip_face_orientations`,
-`split_solid`, `split_face`, `rename_split_sub_part`, `group_split_cells`, `fuse_bodies`, `defeature`, `offset_face`,
+`split_solid`, `split_face`, `rename_split_sub_part`, `group_split_cells`, `move_faces_to_sub_part`,
+`get_shell_sub_part_names`, `rename_shell_sub_part`, `merge_shell_sub_parts`, `extract_sub_parts`, `fuse_bodies`, `defeature`, `offset_face`,
 `delete_cad_faces`, `fuse_faces`, `repair`, `repair_preview`, `split_periodic_faces`, `flip_stl_normals` and
 `delete_stl_faces`. The selection based methods take a
 selection built in the `geometry` view, with the `geometry` target except for the two splits: `split_solid` takes the
@@ -1536,6 +1647,35 @@ the parts overlap is a sub-part of its own, `Overlap-1`, ..., which `group_split
 part it belongs to. The parts the compound is made of stay in the model, hidden, so its sub-parts take
 names and part ids of their own, as a copy does. `regenerate_compound` keeps the sub-parts the compound
 has, including any grouping or renaming done on it.
+
+A compound of shell parts is one shell part, and its faces are grouped into sub-parts, one for each part
+it was made of, named after that part with a number of its own. The part is still meshed as one shell,
+and every sub-part becomes a mesh part of its own, with a part id of its own, that shares its nodes with
+the mesh parts beside it, so a section is assigned to a sub-part by its name. `get_shell_sub_part_names(part_name)`
+lists the sub-parts, and `move_faces_to_sub_part(selection, sub_part_name)` is Move Faces to Sub-Part in the
+Geometry menu: it moves the selected faces of one shell part to the named sub-part, made when the part
+has none of that name. The first sub-part of a part makes the part a compound of its sub-parts, so the
+faces it leaves become a sub-part `Sub_part-N` as well. A sub-part left without faces is dropped at once,
+and the next mesh of the part replaces the mesh part it was meshed into. `rename_shell_sub_part(part_name, old_name, new_name)` renames a sub-part, and
+the mesh part it was meshed into with it. `merge_shell_sub_parts(part_name, sub_part_names)` moves the faces
+of the named sub-parts to the first of them, and merging them all leaves the part without sub-parts.
+`extract_sub_parts(sub_part_names)` makes a part of each named sub-part and returns the names of the new
+parts: a solid of a compound part, or the faces of a sub-part of a shell part, are copied into a new part
+named after the sub-part, and the compound keeps its sub-parts.
+`add_merged_compound(part_names)` compounds CAD shell parts into one shell part without sub-parts.
+`add_compound` extracts the solid sub-parts it is given and compounds the new parts, and puts the parts a
+compound is made from into the tree group `Base compound parts`. A shell part that has sub-parts hands them on
+to the compound it is put into: they keep their names and colors there, and the sub-parts it had are given the
+next free names. The tree shows such a part as a compound with its sub-parts
+under it, which are selected, hidden, shown, colored and renamed there as parts are. The geometry view
+colors every face of such a part by its sub-part, and the Parts legend lists the sub-parts.
+
+```python
+plate = pmx.model.geometry.parts['Compound-1']
+top = pmx.create.selection_by_ids('geometry', 'geometry_surfaces', 'surfaces', {plate.id: [3]})
+pmx.model.geometry.parts.move_faces_to_sub_part(top, 'Top')
+pmx.model.mesh.generate('Compound-1')   # mesh parts Shell_part-3, Shell_part-4 and Top
+```
 
 `fuse_bodies(part_name, body_names)` is Fuse Bodies in the tree, and it changes the geometry: the
 named bodies of a compound become one solid. A body is a sub-part of the compound, whether the
@@ -1842,16 +1982,27 @@ pmx.model.initial_conditions.add_temperature('IC-1', nodes, 20)
 | --- | --- |
 | `add(name, properties, description=None, temperature_dependent=False)` | Adds a material. The properties are created by `pmx.create`. Set `temperature_dependent=True` to write every row with its temperature. A material holds one elastic property and one density, so `density` together with `elastic_with_density`, which holds the density, is refused. |
 | `replace(old_name, name=None, properties=None, description=None, temperature_dependent=None)` | Replaces an existing material. Omitted values are kept. |
+| `set_all(materials)` | Sets the complete ordered list in one command. A name retains the existing material and its CalculiX keyword edits. A dictionary creates a fresh material, including when it uses an existing name. Omitted materials are removed, and an empty list clears the collection. |
+
+A definition takes `name` and `properties`, with the same optional `description` and `temperature_dependent` as `add`.
+Use `active=False` to include an inactive definition. For example,
+`pmx.model.materials.set_all(['Steel', dict(name='Copper', properties=pmx.create.density(8.96e-9))])`
+keeps Steel and places a newly defined Copper second.
+
+The CalculiX user keywords and keyword edits are addressed by index paths, so `set_all` and `remove` move those of
+the materials that stay with their materials and delete those of a removed material. That needs the generated
+keywords: while the model holds user keywords or keyword edits and an active invalid item keeps the keywords from
+being generated, `set_all` and `remove` are refused naming the item, and nothing is recorded.
 
 `Material` exposes `name`, `description`, `active`, `valid`, `temperature_dependent`, `property_count`, `get_properties()` and
 `get_property_types()`, which names every property after the `pmx.create` maker that makes it: `elastic`, `density`,
-`elastic_with_density`, `elastic_engineering_constants`, `elastic_lamina`, `plastic`, `slip_wear`,
+`elastic_with_density`, `elastic_engineering_constants`, `elastic_lamina`, `hyperelastic`, `plastic`, `slip_wear`,
 `composite_strength`, `specific_heat`, `thermal_conductivity` or `thermal_expansion`. `get_properties()` returns detached `MaterialProperty` copies as a plain Python list, and the
 list can be passed straight to `materials.replace`:
 `pmx.model.materials.replace('Steel', properties=pmx.model.materials['Steel'].get_properties())`.
 
 Every `pmx.create` property maker (`elastic`, `density`, `elastic_with_density`, `elastic_engineering_constants`,
-`elastic_lamina`, `plastic`, `slip_wear`, `composite_strength`, `specific_heat`, `thermal_conductivity`,
+`elastic_lamina`, `hyperelastic`, `plastic`, `slip_wear`, `composite_strength`, `specific_heat`, `thermal_conductivity`,
 `thermal_expansion`) returns a
 `MaterialProperty`:
 
@@ -1861,6 +2012,8 @@ Every `pmx.create` property maker (`elastic`, `density`, `elastic_with_density`,
 | `get_values()` | The values under the `pmx.create` argument names, so that `pmx.create.<property_type>(**p.get_values())` rebuilds the property. A single row at a plain temperature of 0 reads as scalars; otherwise the whole table is one `NumericArray` under the first argument, its last column being the temperature. A value entered as an expression reads back as that expression, with its leading `=`, and a table holding one is a plain list of rows, its other values numbers. |
 | `get_value(name)` | One value, by the `pmx.create` argument name. |
 | `get_value_names()` | The names `get_values()` reports, as a `StringList`. |
+| `get_test_stresses(test, stretches, true_stress=False, row=0)` | `hyperelastic` only: the stresses in the `Uniaxial`, `Equibiaxial` or `PureShear` test at the stretches of the loaded direction, as a plain list - the curves the material dialog plots. The free directions contract until their stress vanishes, with the compressibilities the solver uses, which replaces a `D1` of 0 with 0.1 over the initial shear modulus and a `D2` or `D3` of 0 with its square or cube. The nominal stress is the force per undeformed area, the true stress the force per deformed area; `row` picks the data point of a temperature dependent property. |
+| `get_stability_limits(test, row=0, min_stretch=0.1, max_stretch=10)` | `hyperelastic` only: `[compression_limit, tension_limit]`, the stretches nearest to 1 below and above it from which the nominal stress of the test no longer grows with the stretch, found to a relative precision of 1e-6. A limit is `None` where the stress grows up to `min_stretch` or `max_stretch`. |
 
 Every value a property maker takes may be an **equation string**, as the material dialog takes an expression:
 `pmx.create.elastic('=E_steel', 0.3)` keeps `=E_steel` in the material, so a parameter change reaches it. The value
@@ -1917,6 +2070,8 @@ elements, and a shell, a membrane or a point mass section is taken on a selectio
 A replace that keeps a named region or a material a rename or a remove took away - one it is not given, or one
 given by the name the section holds - is accepted and not judged: the section keeps the reference and stays
 invalid, and the values the replace changes apply. A new region or material that does not exist is refused.
+The material of a layer of a composite shell section is kept the same way: `layers` may name it by the name a
+layer of the section holds.
 
 A replacement is typed: replacing a solid section as a shell section is refused rather than silently
 turning it into one, with `The section 'X' is made by add_solid, so replace_shell cannot replace it.`
@@ -1995,13 +2150,20 @@ and the model tree does not show it, so `replace`, `rename`, `remove`, `duplicat
 `surfaces.add_from_node_set`, the reference point region methods and a `pmx.create.region` given to a model item
 refuse to name it, naming the argument.
 
+The application names such a region `Internal_Selection-<n>_<item>`, and the journal, the propagation of a step and
+the reader of the history results know it by that name alone. So a node set, an element set and a surface a script
+names are refused a name that starts with `Internal_Selection`, in any case of the letters, by every `add*`,
+`replace*` and `rename`, naming the argument. One an input file or an older model named so keeps its name and goes
+on working - a replace that gives no name keeps it - and a rename takes it out of the reserved names but not back.
+A reference point and a part are never made from a selection and may be named so.
+
 ### `ElementSets`
 
 | Member | Description |
 | --- | --- |
 | `add(name, selection)` | Creates an element set from a selection. The selection target is `elements`. |
 | `replace(old_name, name=None, selection=None)` | Replaces an existing element set. A value that is not given is kept. |
-| `add_from_quality(name, metric, part_names, larger_than, limit)` | Adds an element set of the elements of the named model parts whose quality metric is larger, or with `larger_than=False` not larger, than the limit, and returns the `ElementSet`. `metric` is one of the standard metrics `ScaledJacobian`, `AspectRatio`, `EdgeRatio`, `MinimumAngle`, `MaximumAngle` (both in degrees), `Skew`, `Warpage` (in degrees) or `Taper`, measured on the corner nodes and only for the element types a metric is defined for - an element it is not defined for is in no set - or one of the gmsh quality measures `minDetJac`, `maxDetJac`, `minSJ`, `minSICN`, `minSIGE`, `gamma`, `innerRadius`, `outerRadius`, `minIsotropy`, `angleShape`, `minEdge`, `maxEdge` or `volume`, in any case; a name another mesh entity or a part uses is refused, because a part is written to the solver input as an element set of its name, and the dialog numbers its set past those names for the same reason. A part named twice in `part_names` is refused. It has no `replace_*`; replace the set with `replace`. |
+| `add_from_quality(name, metric, part_names, larger_than, limit, element_shapes=None)` | Adds an element set of the elements of the named model parts whose quality metric is larger, or with `larger_than=False` not larger, than the limit, and returns the `ElementSet`. `metric` is one of the standard metrics `ScaledJacobian`, `AspectRatio`, `EdgeRatio`, `MinimumAngle`, `MaximumAngle` (both in degrees), `Skew`, `Warpage` (in degrees) or `Taper`, measured on the corner nodes and only for the element types a metric is defined for - an element it is not defined for is in no set - or one of the gmsh quality measures `minDetJac`, `maxDetJac`, `minSJ`, `minSICN`, `minSIGE`, `gamma`, `innerRadius`, `outerRadius`, `minIsotropy`, `angleShape`, `minEdge`, `maxEdge` or `volume`, in any case; a name another mesh entity or a part uses is refused, because a part is written to the solver input as an element set of its name, and the dialog numbers its set past those names for the same reason. A part named twice in `part_names` is refused. `element_shapes` limits the set to elements of the named shapes, `Triangle`, `Quadrilateral`, `Tetrahedron`, `Pyramid`, `Wedge` or `Hexahedron` in any case, linear and parabolic alike, as one name or a list; `None` takes every shape, as the dialog does when all of its element types are checked. It has no `replace_*`; replace the set with `replace`. |
 | `convert_to_mesh_parts(names)` | Converts the named element sets into mesh parts. |
 
 `ElementSet` exposes `name`, `count`, `valid`, `is_internal` and `get_element_ids()` (an `IntList`).
@@ -2122,6 +2284,11 @@ anything **later**, because the model changed, is not an error: the export suppr
 override and reports it, and `suppressed` reads back that state. Suppression is therefore a stored
 property of an entry rather than a rejected input, and editing one entry leaves the suppression of
 the others alone.
+
+The keywords of an active item that lost its region - a pressure whose surface was removed - cannot be
+generated. `get_model_keywords` and the members that check an index path against the generated keywords
+(`set_user_keyword`, `replace_user_keywords`, `set_override`) are then refused naming the invalid item,
+until it is fixed, deactivated or removed.
 
 ```python
 generated = pmx.model.keywords.get_model_keywords()
@@ -2652,7 +2819,7 @@ controller keeps in a node set.
 | `add_surface_traction(name, region, f1=None, f2=None, f3=None, p1=None, p2=None, p3=None, distribution_name=None, ...)` | surfaces | A surface traction. |
 | `add_shell_edge_load(name, region, magnitude, ...)` | surfaces | A normal shell edge load (`*Dload EDNOR`). The dialog offers it only to edit an existing one; `add_edge_load` with `normal` replaces it. |
 | `add_edge_load(name, region, f1=None, f2=None, f3=None, normal=None, distribution_name=None, ...)` | edges | A force per unit length on geometry edges of solid, shell or 2D parts, written as the equivalent nodal forces in `*Cload` lines. Named, the region is a `NodeSetName` region of a node set created by picking geometry edges. A distribution is evaluated at the edge nodes and multiplies the components; in a cylindrical `coordinate_system_name` the components are radial, tangential and axial. Instead of the components, a `normal` acts normal to the edge in the plane of the shell or 2D part, a positive value pushing into the part as a pressure and `*Dload EDNOR` do; it needs edges that each bound one shell or 2D element, a scalar distribution and no coordinate system. On a shell the `normal` is written as `*Dload EDNOR` with the mean value over each element edge, so it follows the shell under NLGEOM; on a 2D part it is written as nodal forces. Giving the components or the `normal` on a replace switches between the two. An axisymmetric model refuses it. |
-| `add_gravity(name, region, f1=None, f2=None, f3=None, ...)` | parts | A gravity load. |
+| `add_gravity(name, region, f1=None, f2=None, f3=None, ...)` | parts | A gravity load. A `WholeModel` region applies it to every active part and every mass section. |
 | `add_centrifugal(name, region, axis_point=None, axis_direction=None, rotational_speed=None, ...)` | parts | A centrifugal load. The `rotational_speed` is in rad/s. The defaults of `axis_direction` and `rotational_speed` are zero, so a model that is not axisymmetric needs the direction, and every model the speed. |
 | `add_body_force(name, region, f1=None, f2=None, f3=None, distribution_name=None, ...)` | parts | A force per unit volume, written as `*Dload` `BX`, `BY` and `BZ`. A distribution is evaluated at the element centroids and multiplies the components; in a cylindrical `coordinate_system_name` the components are radial, tangential and axial. |
 | `add_pre_tension(name, region, magnitude, direction=None, tension_type=None, ..., auto_direction=None)` | surfaces | A pre-tension load. `tension_type` is `Force` or `Displacement`. |
@@ -2674,6 +2841,7 @@ refused as `None` on the add, while `None` keeps the value on a replace.
 step.loads.add_concentrated_force('Force-1', selection, f3=-1000)
 step.loads.add_pressure('Pressure-1', pmx.create.region('SurfaceName', 'Top'), 2.5)
 step.loads.add_gravity('Gravity-1', part_selection, f3=-9810)
+step.loads.add_gravity('Gravity-2', pmx.create.region('WholeModel'), f3=-9810)
 ```
 
 The details the model imposes:
@@ -2844,10 +3012,11 @@ only makes the detached **parts** that those methods take as arguments, and reco
 | Member | Description |
 | --- | --- |
 | `selection_by_ids(view, target, source, ids, geometry_select_mode='SelectId')` | Creates an ID-based selection. |
-| `elastic(youngs_modulus, poissons_ratio=None)` | Elastic property. Two values, or a list of `[E, v, temperature]` rows; `poissons_ratio` is required with a single `youngs_modulus`. Any value of this and of every other material property maker may be an equation string. |
-| `elastic_with_density(youngs_modulus, poissons_ratio, density)` | Combined elastic and density property. |
+| `elastic(youngs_modulus, poissons_ratio=None)` | Elastic property. Two values, or a list of `[E, v, temperature]` rows; `poissons_ratio` is required with a single `youngs_modulus` and must be larger than -1 and smaller than 0.5. Any value of this and of every other material property maker may be an equation string. |
+| `elastic_with_density(youngs_modulus, poissons_ratio, density)` | Combined elastic and density property. `poissons_ratio` must be larger than -1 and smaller than 0.5. |
 | `elastic_engineering_constants(constants)` | Orthotropic elastic. Rows of `[E1, E2, E3, v12, v13, v23, G12, G13, G23, temperature]`, each physically stable, with strictly increasing temperatures. |
 | `elastic_lamina(constants)` | Lamina elastic. Rows of `[E1, E2, v12, G12, G13, G23, temperature]`, each physically stable, with strictly increasing temperatures. The solver gets a transversely isotropic material: E3 = E2, v13 = v12 and v23 = E2 / (2 G23) - 1, so a G23 that makes the completed constants unstable is refused. |
+| `hyperelastic(model, coefficients, order=None)` | Hyperelastic, in place of the elastic property; a material with it cannot also hold `plastic`. `model` is `NeoHooke`, `MooneyRivlin`, `Yeoh`, `ArrudaBoyce`, `Ogden`, `Polynomial` or `ReducedPolynomial`, and `order` (1, 2 or 3, default 1) is taken by the last three only. Every row is the model's constants in the CalculiX order followed by the temperature: `NeoHooke` `[C10, D1]`, `MooneyRivlin` `[C10, C01, D1]`, `Yeoh` `[C10, C20, C30, D1, D2, D3]`, `ArrudaBoyce` `[mu, lambda_m, D1]`, `Ogden` `[mu1, alpha1, D1]`, `[mu1, alpha1, mu2, alpha2, D1, D2]` or `[mu1, alpha1, mu2, alpha2, mu3, alpha3, D1, D2, D3]`, `Polynomial` `[C10, C01, D1]`, `[C10, C01, C20, C11, C02, D1, D2]` or `[C10, C01, C20, C11, C02, C30, C21, C12, C03, D1, D2, D3]`, `ReducedPolynomial` `[C10, D1]`, `[C10, C20, D1, D2]` or `[C10, C20, C30, D1, D2, D3]`. The moduli are pressures and the compressibilities D are 1/pressure; a `D1` of 0 is replaced by the solver with 0.1 over the initial shear modulus, the one of an initial Poisson's ratio of about 0.475, and a `D2` or `D3` of 0 with its square or cube, and a negative D is refused. The initial shear modulus must be larger than 0, the Arruda-Boyce locking stretch larger than 1 and the Ogden exponents nonzero, with strictly increasing temperatures. `get_values()` reports `model`, `coefficients` and `order`. |
 | `density(density)` | Density. One value, or rows of `[density, temperature]`. |
 | `plastic(stress_strain, hardening=None)` | Plastic. Rows of `[stress, strain, temperature]`. `hardening` is `Isotropic`, `Kinematic` or `Combined` and defaults to `Isotropic`. |
 | `specific_heat(specific_heat)` | Specific heat. One value, or rows of `[value, temperature]`. |
@@ -2855,7 +3024,7 @@ only makes the detached **parts** that those methods take as arguments, and reco
 | `thermal_expansion(thermal_expansion, zero_temperature=None)` | Thermal expansion, same shape. `zero_temperature` is the temperature the expansion starts from and defaults to 20 in model units. |
 | `slip_wear(hardness, wear_coefficient)` | Slip wear property. |
 | `composite_strength(tensile_strength_1, compressive_strength_1, tensile_strength_2, compressive_strength_2, shear_strength_12, shear_strength_23, tsai_wu_coefficient=None)` | The ply strengths the composite failure criteria use; the solver does not use them. Index 1 is the fiber direction and 2 the transverse direction. Every strength must be larger than 0, the compressive ones given as positive values. `tsai_wu_coefficient` is the normalized Tsai-Wu interaction coefficient F12*, larger than -1 and smaller than 1, and defaults to -0.5. The property has no temperature. |
-| `region(region_type, name)` | Names an existing region of the model. Only the region types a named region of the model carries are taken; `None`, `NodeId`, `ElementId`, `Selection` and `ContactPair` are refused. |
+| `region(region_type, name=None)` | Names an existing region of the model. Only the region types a named region of the model carries are taken; `None`, `NodeId`, `ElementId`, `Selection` and `ContactPair` are refused. `WholeModel` takes no name; every other type needs one. |
 | `split_tool_line_by_two_points(points=None, splitter=None)` | A line drawn on the surfaces through two points, for `split_face` only. |
 | `split_tool_plane_by_three_points(points=None, splitter=None, offset=0)` | A plane through three points. |
 | `split_tool_plane_by_point_and_normal(point=None, normal=None, splitter=None, offset=0)` | A plane given by a point and a normal. |
@@ -2871,8 +3040,10 @@ only makes the detached **parts** that those methods take as arguments, and reco
 | `environment_variable(name, value, active=True)` | A solver environment variable for `pmx.jobs.add` and `replace`, an `EnvironmentVariable` part. As in the settings dialog, neither the name nor the value may be blank, and both are kept as typed. |
 
 A tabular property takes either the values of a single row, or a list of rows whose **last value is
-always the temperature**. `plastic`, `elastic_engineering_constants` and `elastic_lamina` always
-require the list form, because a single row is not enough to describe them.
+always the temperature**. `plastic`, `elastic_engineering_constants`, `elastic_lamina` and `hyperelastic` always
+require the list form, because a single row is not enough to describe them. The temperatures of the rows must be
+strictly increasing in every property but `plastic`, because the solver interpolates between the rows in that
+order; a table that is not is refused naming the argument.
 
 The three step control makers take one optional argument per CalculiX parameter, and only the values
 that are given override the solver defaults - `time_incrementation_control` takes `i0`, `ir`, `ip`,
@@ -2938,10 +3109,11 @@ tool can be used on several regions, and a pick is read again when the history i
 
 ### `Region`
 
-Created by `pmx.create.region(region_type, name)`. It points a model item at an existing region of
+Created by `pmx.create.region(region_type, name=None)`. It points a model item at an existing region of
 the model instead of giving the item its own selection. `region_type` is `NodeSetName`,
-`ElementSetName`, `SurfaceName`, `ReferencePointName`, `PartName` or `MassSection`; any other region type
-names no region of the model and is refused when the region is created.
+`ElementSetName`, `SurfaceName`, `ReferencePointName`, `PartName`, `MassSection` or `WholeModel`; any
+other region type names no region of the model and is refused when the region is created. `WholeModel`
+takes no name, and every other type needs one.
 
 A named region of a type the item's dialog does not offer is **refused**, before anything is recorded. What
 each item takes:
@@ -2955,6 +3127,13 @@ each item takes:
 A `MassSection` region names a point mass or a distributed mass section, and only the gravity and the
 centrifugal load accept it, because only those two act on a mass. Giving it to any other item is
 refused rather than silently stored.
+
+A `WholeModel` region names nothing and is the default region of a new gravity load, centrifugal load
+and body force in the dialog. Only those three accept it. It is resolved whenever the solver input is
+written: to every active part - a part without a density included, so that CalculiX reports the
+missing density instead of the load being dropped silently - and, for the gravity and the centrifugal
+load, also to the mass elements of every active mass section. Parts and mass sections added later are
+therefore loaded too. It reads back with `region_type` `WholeModel` and an empty region name.
 
 | Member | Description |
 | --- | --- |

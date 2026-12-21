@@ -14,15 +14,17 @@
 #    6 and 9, an irregular heptagon, an L whose legs are 2 mm wide and 30 long, and a quarter of a cylinder of r 40 and
 #    50 high with a round hole of r 6 cut through it radially. The half disc, submapped as well, is a lens face on its
 #    own counts, its submapped grid refused, two three-sided pieces of three blocks of quads, the disc, a face with no
-#    corner, is a lens face of four
-#    such pieces (both quads only with Simple as well), and the cylinder patch falls back to a free mesh, the plate with
-#    three holes and the thin L are submapped, the others are free.
+#    corner, is a lens face of four such pieces (both quads only with Simple as well). The diamond and three-hole
+#    plates, the thin L and the cylinder patch with a ring around its hole are submapped. The house and the heptagon
+#    are laid as five and seven blocks of quads around one inner node (Test_Model_Meshing_Fan_Faces). The other faces
+#    are free.
 #    At the element size 5, without the three-sided mapping so that the triangle is meshed free as well: Simple leaves
 #    triangles on the free faces; QuadDominant gives an even number of elements around every face and quads only, none
 #    folded, a worst scaled Jacobian of 0.2 at least measured in space, the same boundary nodes as Simple where it has
 #    as many elements around the face as Simple, and no quad-dominant message. The table of both and the time are
 #    printed. Simple meshes every face as recorded, as before the quad-dominant recombination existed, but for the half
-#    disc and the disc, which are lens faces.
+#    disc and the disc, which are lens faces, the three-hole plate with CAD curve clearance, and the cylinder patch,
+#    whose grid is judged on its surface.
 #  - Pinned odd totals: 25 elements on the circle of the disc, which leave it no lens grid, and 5 on every edge of the
 #    heptagon, leave exactly one triangle on each and a quad-dominant message that names the odd total. A number set on
 #    one edge of a face whose other edges are free is balanced to an even total instead.
@@ -63,11 +65,16 @@ SOLIDS = SHELLS[:8]
 # until a lens face that is submapped as well was balanced as the kind it is meshed as), the disc since the lens faces
 # of no corner exist (58 quads and 16 triangles before), on 28 elements round it since its mesh is mirrored across its
 # two planes (68 quads on 26 before); the half disc on 22 round it with a node where its plane crosses its chord (43
-# quads on 24 before), and the cylinder patch, meshed free, on the counts mirrored across its two planes (152 and 46
-# before)
-EXPECTED_SIMPLE = {"disc": (76, 0), "half disc": (38, 0), "triangle": (56, 23), "house": (61, 10),
-                   "eccentric annulus": (58, 14), "plate with diamond": (165, 54), "three holes": (133, 0),
-                   "heptagon": (97, 31), "thin L": (17, 0), "cylinder patch": (153, 56)}
+# quads on 24 before), and the cylinder patch is submapped since its grid is smoothed and judged on the cylinder itself
+# and not in the plane of its parameters, which refused it (153 quads and 56 triangles of a free mesh before); the
+# house and the heptagon are laid as blocks around one inner node since the faces of five to seven sides are (80 and
+# 143 quads of a grid with its turns found by search before)
+# On the three-hole plate the radius-6 hole has 6.865 mm of clearance after sharing the gap with the radius-9
+# hole. Its eight chords need 6.888 mm for a ring. Omitting those eight quads leaves 184 with two rings of quads
+# around the radius-9 hole (160 with one); the cylinder patch has 156 (140 with one ring).
+EXPECTED_SIMPLE = {"disc": (76, 0), "half disc": (38, 0), "triangle": (56, 23), "house": (58, 0),
+                   "eccentric annulus": (58, 14), "plate with diamond": (148, 0), "three holes": (184, 0),
+                   "heptagon": (103, 0), "thin L": (17, 0), "cylinder patch": (156, 0)}
 CYLINDER_RADIUS = 40.0
 
 
@@ -130,7 +137,7 @@ def mesh(part, recombine, second_order=False, pins=()):
                                                                     {part.id: [edge_id]}), number_of_elements=count)
         names.append(name)
     items.add_shell_gmsh("PyTest_Quad", pmx.create.selection_by_ids('geometry', 'geometry', 'parts', [part.id]),
-                         algorithm_recombine=recombine, transfinite_three_sided="No")
+                         algorithm_recombine=recombine, transfinite_three_sided="No", boundary_layer="None")
     names.append("PyTest_Quad")
     start = time.time()
     try:

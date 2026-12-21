@@ -218,9 +218,13 @@ namespace PrePoMax.Python.Journal
             //
             string oldText = PythonValueFormatter.Text(oldName);
             string newText = PythonValueFormatter.Text(newName);
-            HashSet<string> removedNames;
-            if (_removedNames.TryGetValue(collection, out removedNames)) removedNames.Remove(newText);
+            RestoreName(collection, newName);
             if (!string.Equals(oldText, newText, StringComparison.OrdinalIgnoreCase)) RemoveName(collection, oldText);
+        }
+        public void RestoreName(string collection, string name)
+        {
+            HashSet<string> removedNames;
+            if (_removedNames.TryGetValue(collection, out removedNames)) removedNames.Remove(PythonValueFormatter.Text(name));
         }
         // An imported file or a recorded script can add items under names the journal never writes
         public void ForgetRemovedNames()

@@ -28,17 +28,15 @@ namespace PrePoMax
         [NonSerialized] private string _regenerationWorkDirectory;
         //
         [PmxKey(0)] private GeneralSettings _general;
-        [PmxKey(1)] private NumberFormatSettings _numberFormat;
-        [PmxKey(2)] private GraphicsSettings _graphics;
         [PmxKey(3)] private NavigationSettings _navigation;
+        [PmxKey(2)] private GraphicsSettings _graphics;
+        [PmxKey(13)] private WidgetSettings _widgets;
         [PmxKey(4)] private ColorSettings _color;
-        [PmxKey(5)] private AnnotationSettings _annotations;
         [PmxKey(6)] private MeshingSettings _meshing;
         [PmxKey(7)] private PreSettings _pre;
         [PmxKey(8)] private SolverSettings _solver;
         [PmxKey(9)] private PostSettings _post;
-        [PmxKey(10)] private LegendSettings _legend;
-        [PmxKey(11)] private StatusBlockSettings _statusBlock;
+        [PmxKey(5)] private AnnotationSettings _annotations;
         [PmxKey(12)] private AutomationSettings _automation;
 
 
@@ -50,17 +48,15 @@ namespace PrePoMax
 
         // Properties                                                                                                               
         public GeneralSettings General { get { return _general; } set { _general = value; } }
-        public NumberFormatSettings NumberFormat { get { return _numberFormat; } set { _numberFormat = value; } }
-        public GraphicsSettings Graphics { get { return _graphics; } set { _graphics = value; } }
         public NavigationSettings Navigation { get { return _navigation; } set { _navigation = value; } }
+        public GraphicsSettings Graphics { get { return _graphics; } set { _graphics = value; } }
+        public WidgetSettings Widgets { get { return _widgets; } set { _widgets = value; } }
         public ColorSettings Color { get { return _color; } set { _color = value; } }
-        public AnnotationSettings Annotations { get { return _annotations; } set { _annotations = value; } }
         public MeshingSettings Meshing { get { return _meshing; } set { _meshing = value; } }
         public PreSettings Pre { get { return _pre; } set { _pre = value; } }
         public SolverSettings Solver { get { return _solver; } set { _solver = value; } }
         public PostSettings Post { get { return _post; } set { _post = value; } }
-        public LegendSettings Legend { get { return _legend; } set { _legend = value; } }
-        public StatusBlockSettings StatusBlock { get { return _statusBlock; } set { _statusBlock = value; } }
+        public AnnotationSettings Annotations { get { return _annotations; } set { _annotations = value; } }
         public AutomationSettings Automation { get { return _automation; } set { _automation = value; } }
 
 
@@ -82,39 +78,35 @@ namespace PrePoMax
             _colorSpectrums = new Dictionary<string, vtkControl.vtkMaxColorSpectrum>();
             //
             _general = new GeneralSettings();
-            _numberFormat = new NumberFormatSettings();
-            _graphics = new GraphicsSettings();
             _navigation = new NavigationSettings();
+            _graphics = new GraphicsSettings();
+            _widgets = new WidgetSettings();
             _color = new ColorSettings();
-            _annotations = new AnnotationSettings();
             _meshing = new MeshingSettings();
             _pre = new PreSettings();
             _solver = new SolverSettings();
             _post = new PostSettings();
-            _legend = new LegendSettings();
-            _statusBlock = new StatusBlockSettings();
+            _annotations = new AnnotationSettings();
             _automation = new AutomationSettings();
         }
         public void Reset()
         {
             _general.Reset();
-            _numberFormat.Reset();
-            _graphics.Reset();
             _navigation.Reset();
+            _graphics.Reset();
+            _widgets.Reset();
             _color.Reset();
-            _annotations.Reset();
             _meshing.Reset();
             _pre.Reset();
             _solver.Reset();
             _post.Reset();
-            _legend.Reset();
-            _statusBlock.Reset();
+            _annotations.Reset();
             _automation.Reset();
         }
         public void ClearColorSpectrums()
         {
             _colorSpectrums.Clear();
-            _legend.ColorSpectrum.MinMaxType = vtkControl.vtkColorSpectrumMinMaxType.Automatic;
+            _post.ColorSpectrum.MinMaxType = vtkControl.vtkColorSpectrumMinMaxType.Automatic;
         }
         public void Set(SettingsContainer settingsContainer, ViewGeometryModelResults currentView,
                         CaeResults.FieldData currentFieldData)
@@ -125,16 +117,16 @@ namespace PrePoMax
             {
                 string key = currentFieldData.Name + "_" + currentFieldData.Component;
                 // Save individual Min/Max setting
-                if (_legend.ColorSpectrum.MinMaxType == vtkControl.vtkColorSpectrumMinMaxType.Manual)
+                if (_post.ColorSpectrum.MinMaxType == vtkControl.vtkColorSpectrumMinMaxType.Manual)
                 {
-                    if (_colorSpectrums.ContainsKey(key)) _colorSpectrums[key] = _legend.ColorSpectrum.DeepClone();
-                    else _colorSpectrums.Add(key, _legend.ColorSpectrum.DeepClone());
+                    if (_colorSpectrums.ContainsKey(key)) _colorSpectrums[key] = _post.ColorSpectrum.DeepClone();
+                    else _colorSpectrums.Add(key, _post.ColorSpectrum.DeepClone());
                 }
                 // Remove individual Min/Max setting
                 else _colorSpectrums.Remove(key);
             }
             //
-            _legend.ColorSpectrum.MinMaxType = vtkControl.vtkColorSpectrumMinMaxType.Automatic;
+            _post.ColorSpectrum.MinMaxType = vtkControl.vtkColorSpectrumMinMaxType.Automatic;
         }
         public SettingsContainer Get(ViewGeometryModelResults currentView, CaeResults.FieldData currentFieldData)
         {
@@ -150,7 +142,7 @@ namespace PrePoMax
                 if (_colorSpectrums.TryGetValue(key, out colorSpectrum) &&
                     colorSpectrum.MinMaxType == vtkControl.vtkColorSpectrumMinMaxType.Manual)
                 {
-                    clone._legend.ColorSpectrum.SetMinMax(colorSpectrum);
+                    clone._post.ColorSpectrum.SetMinMax(colorSpectrum);
                 }
             }
             //
@@ -161,64 +153,52 @@ namespace PrePoMax
             SettingsContainer clone = settingsContainer.DeepClone();
             //
             _general = clone._general;
-            _numberFormat = clone._numberFormat;
-            _graphics = clone._graphics;
             _navigation = clone._navigation;
+            _graphics = clone._graphics;
+            _widgets = clone._widgets;
             _color = clone._color;
-            _annotations = clone._annotations;
             _meshing = clone._meshing;
             _pre = clone._pre;
             _solver = clone._solver;
             _post = clone._post;
-            _legend = clone._legend;
-            _statusBlock = clone._statusBlock;
+            _annotations = clone._annotations;
             _automation = clone._automation;
         }
         public Dictionary<string, ISettings> ToDictionary()
         {
             Dictionary<string, ISettings> items = new Dictionary<string, ISettings>();
             items.Add(Globals.GeneralSettingsName, _general);
-            items.Add(Globals.NumberFormatSettingsName, _numberFormat);
-            items.Add(Globals.GraphicsSettingsName, _graphics);
             items.Add(Globals.NavigationSettingsName, _navigation);
+            items.Add(Globals.GraphicsSettingsName, _graphics);
+            items.Add(Globals.WidgetSettingsName, _widgets);
             items.Add(Globals.ColorSettingsName, _color);
-            items.Add(Globals.AnnotationSettingsName, _annotations);
             items.Add(Globals.MeshingSettingsName, _meshing);
             items.Add(Globals.PreSettingsName, _pre);
             items.Add(Globals.SolverSettingsName, _solver);
             items.Add(Globals.PostSettingsName, _post);
-            items.Add(Globals.LegendSettingsName, _legend);
-            items.Add(Globals.StatusBlockSettingsName, _statusBlock);
+            items.Add(Globals.AnnotationSettingsName, _annotations);
             items.Add(Globals.AutomationSettingsName, _automation);
             return items;
         }
         public void FromDictionary(Dictionary<string, ISettings> items)
         {
-            try
-            {
-                _general = (GeneralSettings)items[Globals.GeneralSettingsName];
-                _numberFormat = (NumberFormatSettings)items[Globals.NumberFormatSettingsName];
-                _graphics = (GraphicsSettings)items[Globals.GraphicsSettingsName];
-                _color = (ColorSettings)items[Globals.ColorSettingsName];
-                _annotations = (AnnotationSettings)items[Globals.AnnotationSettingsName];
-                _meshing = (MeshingSettings)items[Globals.MeshingSettingsName];
-                _pre = (PreSettings)items[Globals.PreSettingsName];
-                _solver = (SolverSettings)items[Globals.SolverSettingsName];
-                _post = (PostSettings)items[Globals.PostSettingsName];
-                _legend = (LegendSettings)items[Globals.LegendSettingsName];
-                _statusBlock = (StatusBlockSettings)items[Globals.StatusBlockSettingsName];
-                // Added after the settings file format was already in use
-                ISettings navigation;
-                if (items.TryGetValue(Globals.NavigationSettingsName, out navigation))
-                    _navigation = (NavigationSettings)navigation;
-                ISettings automation;
-                if (items.TryGetValue(Globals.AutomationSettingsName, out automation))
-                    _automation = (AutomationSettings)automation;
-            }
-            catch
-            {
-
-            }
+            _general = GetItem(items, Globals.GeneralSettingsName, _general);
+            _navigation = GetItem(items, Globals.NavigationSettingsName, _navigation);
+            _graphics = GetItem(items, Globals.GraphicsSettingsName, _graphics);
+            _widgets = GetItem(items, Globals.WidgetSettingsName, _widgets);
+            _color = GetItem(items, Globals.ColorSettingsName, _color);
+            _meshing = GetItem(items, Globals.MeshingSettingsName, _meshing);
+            _pre = GetItem(items, Globals.PreSettingsName, _pre);
+            _solver = GetItem(items, Globals.SolverSettingsName, _solver);
+            _post = GetItem(items, Globals.PostSettingsName, _post);
+            _annotations = GetItem(items, Globals.AnnotationSettingsName, _annotations);
+            _automation = GetItem(items, Globals.AutomationSettingsName, _automation);
+        }
+        private static T GetItem<T>(Dictionary<string, ISettings> items, string name, T current) where T : class, ISettings
+        {
+            ISettings item;
+            if (items.TryGetValue(name, out item) && item is T typedItem) return typedItem;
+            else return current;
         }
         public void SaveToFile()
         {

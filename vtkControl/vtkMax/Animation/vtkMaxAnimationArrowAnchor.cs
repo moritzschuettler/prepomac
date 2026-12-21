@@ -44,7 +44,7 @@ namespace vtkControl
             if (_nodeIds != null)
             {
                 // An anchor inside a part only needs its own points at the displayed frame
-                nodes = _actor.GetAnimationNodes(GetFrameNumber(), _nodeIds);
+                nodes = _actor.GetDisplayedAnimationNodes(_nodeIds);
                 if (nodes == null) return anchorPoint;
             }
             for (int i = 0; i < _pointIds.Length; i++)
@@ -59,10 +59,6 @@ namespace vtkControl
                 anchorPoint[2] += _weights[i] * point[2];
             }
             return anchorPoint;
-        }
-        private int GetFrameNumber()
-        {
-            return _actor.AnimationFrameNumber;
         }
     }
 }

@@ -117,6 +117,8 @@ namespace PrePoMax
         }
         private static void SetCultureAndLanguage()
         {
+            Globals.SystemCulture = System.Globalization.CultureInfo.CurrentCulture;
+            //
             System.Globalization.CultureInfo ci =
                 (System.Globalization.CultureInfo)System.Globalization.CultureInfo.InvariantCulture.Clone();
             ci.NumberFormat.NumberGroupSeparator = "";
@@ -260,7 +262,7 @@ namespace PrePoMax
                 string source = _cmdOptions.FileName != null ? _cmdOptions.FileName : _cmdOptions.RegenerationFileName;
                 PythonJournalReport journalReport =
                     PythonJournalExporter.Export(controller.GetActiveCommands(), _cmdOptions.JournalFileName, source,
-                                                 controller.Settings.General.NumOfSplitFaces,
+                                                 controller.Settings.Meshing.NumOfSplitFaces,
                                                  controller.Settings.GetWorkDirectory());
                 Console.WriteLine(journalReport.GetSummary());
                 foreach (string refusal in journalReport.Refusals) Console.WriteLine("   Not emitted: " + refusal);

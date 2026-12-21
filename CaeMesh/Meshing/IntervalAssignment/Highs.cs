@@ -92,7 +92,7 @@ namespace CaeMesh
         /// A model without output that is solved on one thread, to the best solution there is rather than to within
         /// the relative gap HiGHS stops at by default, in at most the given time.
         /// </summary>
-        public static IntPtr Create(int timeoutSeconds)
+        public static IntPtr Create(double timeoutSeconds)
         {
             IntPtr highs;
             try

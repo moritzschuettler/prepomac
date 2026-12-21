@@ -65,6 +65,16 @@ extern "C"
         });
     }
 
+    vtkn_status VTKN_CALL vtkn_view_pick_symbol(vtkn_view view, int32_t x, int32_t y, int32_t selection_distance,
+                                                char* symbol_name, int32_t capacity, int32_t* required)
+    {
+        return GuardVtk([&]() {
+            std::string name;
+            View::FromHandle(view)->PickSymbol(x, y, selection_distance, name);
+            return CopyOut(name, symbol_name, capacity, required);
+        });
+    }
+
     vtkn_status VTKN_CALL vtkn_view_set_section_view_pick_mode(vtkn_view view, int32_t part_selection,
                                                                int32_t node_or_element_selection)
     {

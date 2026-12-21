@@ -20,7 +20,8 @@ namespace APIs.Python
         internal static readonly RegionTypeEnum[] NamedRegionTypes =
         {
             RegionTypeEnum.NodeSetName, RegionTypeEnum.ElementSetName, RegionTypeEnum.SurfaceName,
-            RegionTypeEnum.ReferencePointName, RegionTypeEnum.PartName, RegionTypeEnum.MassSection
+            RegionTypeEnum.ReferencePointName, RegionTypeEnum.PartName, RegionTypeEnum.MassSection,
+            RegionTypeEnum.WholeModel
         };
         private readonly RegionTypeEnum _regionType;
         private readonly string _name;

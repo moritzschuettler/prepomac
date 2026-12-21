@@ -9,6 +9,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using CaeGlobals;
 using GmshCommon;
 
@@ -19,9 +20,10 @@ namespace CaeMesh
     /// edges carry, their parameters on the surface and the evaluation of the surface, and the elements gmsh meshed on the
     /// face are replaced. The nodes of each loop are read edge by edge from its vertices; a loop of one closed edge runs
     /// along the parameter of the edge, so the inner loop is turned when it runs the other way round than the outer loop
-    /// in the parameter space. The number of layers is RingMapping.GetNumberOfLayers of the nodes read. Loops of different
-    /// numbers of elements, a grid that cannot be made, folds or has a quad corner below
-    /// SubmapFaceDetector.MinScaledJacobian leave the face as gmsh meshed it.
+    /// in the parameter space. RingMapping.GetNumberOfLayers sets the layer count for equal rims. A planar annulus
+    /// bounded by two circles can join unequal pinned counts with an interior transition. Unsupported counts, folds or a quad corner
+    /// below SubmapFaceDetector.MinScaledJacobian leave the original mesh in place. The grid of a curved surface is
+    /// smoothed and judged in space (GmshQuadSurface.SmoothGrid).
     /// </summary>
     public static class GmshRingMesher
     {
@@ -53,12 +55,6 @@ namespace CaeMesh
                 reason = ToReason(ex.Message);
                 return false;
             }
-            if (outerTags.Count != innerTags.Count)
-            {
-                reason = "its outer loop carries " + outerTags.Count + " elements and its inner loop " + innerTags.Count +
-                         ", which must be equal";
-                return false;
-            }
             // The inner loop the same way round as the outer loop in the parameter space, still from its first node
             if (Math.Sign(GetSignedArea(outerUv)) != Math.Sign(GetSignedArea(innerUv)))
             {
@@ -72,6 +68,16 @@ namespace CaeMesh
             RingGrid grid;
             try
             {
+                if (outerTags.Count != innerTags.Count)
+                {
+                    if (GmshRingTransition.TryGetCentres(face, outerTags.Count, innerTags.Count, out Vec3D outerCentre,
+                                                        out Vec3D innerCentre))
+                        return GmshRingTransition.Mesh(surfaceId, outerCentre, innerCentre, outerTags, innerTags, outerXyz, innerXyz,
+                                                       outerUv, innerUv, quads, out reason);
+                    reason = "its outer loop carries " + outerTags.Count + " elements and its inner loop " + innerTags.Count +
+                             ", which must be equal";
+                    return false;
+                }
                 double[][] outerXyzArray = outerXyz.ToArray();
                 double[][] innerXyzArray = innerXyz.ToArray();
                 int numOfLayers = RingMapping.GetNumberOfLayers(outerUv, outerXyzArray, innerUv, innerXyzArray);
@@ -87,14 +93,20 @@ namespace CaeMesh
                 reason = ToReason(ex.Message);
                 return false;
             }
-            if (grid.NumberOfFoldedQuads > 0)
+            // The grid of a curved surface is smoothed and judged on the surface itself
+            int numOfFoldedQuads = grid.NumberOfFoldedQuads;
+            double minScaledJacobian = grid.MinScaledJacobian;
+            GmshQuadSurface.SmoothGrid(surfaceId, outerXyz.Concat(innerXyz).ToArray(),
+                                       outerUv.Concat(innerUv).ToArray(), grid.InnerXyz, grid.InnerUv, grid.Quads, null,
+                                       ref numOfFoldedQuads, ref minScaledJacobian);
+            if (numOfFoldedQuads > 0)
             {
-                reason = grid.NumberOfFoldedQuads + " of the " + grid.Quads.Length + " quads of its grid fold";
+                reason = numOfFoldedQuads + " of the " + grid.Quads.Length + " quads of its grid fold";
                 return false;
             }
-            if (grid.MinScaledJacobian < SubmapFaceDetector.MinScaledJacobian)
+            if (minScaledJacobian < SubmapFaceDetector.MinScaledJacobian)
             {
-                reason = "its grid has a quad corner of the scaled Jacobian " + Math.Round(grid.MinScaledJacobian, 3) +
+                reason = "its grid has a quad corner of the scaled Jacobian " + Math.Round(minScaledJacobian, 3) +
                          ", below " + SubmapFaceDetector.MinScaledJacobian;
                 return false;
             }
@@ -106,8 +118,13 @@ namespace CaeMesh
                 boundaryNodeTags[i] = outerTags[i];
                 boundaryNodeTags[outerTags.Count + i] = innerTags[i];
             }
-            GmshThreeBlockMesher.ReplaceSurfaceMesh(surfaceId, boundaryNodeTags, outerUv, grid.Quads, grid.InnerUv,
-                                                    grid.InnerXyz, quads);
+            int[][] gridQuads = grid.Quads;
+            double[][] gridInnerUv = grid.InnerUv;
+            double[][] gridInnerXyz = grid.InnerXyz;
+            if (!GmshInternalEdgeGrid.TryFollow(surfaceId, ref boundaryNodeTags, ref gridQuads, ref gridInnerUv,
+                                                ref gridInnerXyz, out reason)) return false;
+            GmshThreeBlockMesher.ReplaceSurfaceMesh(surfaceId, boundaryNodeTags, outerUv, gridQuads, gridInnerUv,
+                                                    gridInnerXyz, quads);
             return true;
         }
         /// <summary>

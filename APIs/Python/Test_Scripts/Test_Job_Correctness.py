@@ -1537,6 +1537,14 @@ def calculix_has_pardiso():
         return True
 
 
+def gap_part_sizes():
+    parts = pmx.results.current.mesh.parts
+    part_names = list(parts.get_names().to_array())
+    check(not any(name.startswith("Wire_part") for name in part_names),
+          "a gap element is read back as a part of its own: " + str(part_names))
+    return {name: len(list(parts[name].get_element_ids())) for name in part_names if name.startswith("Gap_elements")}
+
+
 def test_axisymmetric_gap_and_mass_per_revolution(work):
     # A compression only support acts on the 2 degree segment like a spring, so its stiffness is given for the full
     # revolution. The gap is closed by a nonlinear step, as a linear one takes half its stiffness at the closure
@@ -1556,7 +1564,30 @@ def test_axisymmetric_gap_and_mass_per_revolution(work):
     check(abs(displacement + revolved_area / 1000) < 1e-3 * revolved_area / 1000, "the compression only support of " +
           "an axisymmetric model is not given for the full revolution: the displacement is " + str(displacement) +
           " instead of " + str(-revolved_area / 1000))
-    pmx.model.constraints.remove([PREFIX + "Ring_Support"])
+    # Each gap element has nodes of its own. They are read back as one part for each connected patch of the surface
+    # they support: the bottom edge, the bottom and the top edge apart, and both joined by the outer edge
+    check(gap_part_sizes() == {"Gap_elements": 5},
+          "the gap elements of the bottom edge are not read back as one part: " + str(gap_part_sizes()))
+    pmx.model.surfaces.add(PREFIX + "Ring_Outer_Edge",
+                           pmx.create.selection_by_pick('femodel', 'surfaces', [20.0, 1.0, 0.0], 'Edge'))
+    supports = [PREFIX + "Ring_Support", PREFIX + "Ring_Top_Support", PREFIX + "Ring_Outer_Support"]
+    try:
+        pmx.model.constraints.add_compression_only(supports[1], pmx.create.region('SurfaceName', PREFIX + "Ring_Top"),
+                                                   spring_stiffness=1000)
+        run_and_open(PREFIX + "Axi_Gap_Patches", work)
+        check(gap_part_sizes() == {"Gap_elements-1": 5, "Gap_elements-2": 5},
+              "the gap elements of the bottom and the top edge are not read back as two parts: " +
+              str(gap_part_sizes()))
+        pmx.model.constraints.add_compression_only(supports[2],
+                                                   pmx.create.region('SurfaceName', PREFIX + "Ring_Outer_Edge"),
+                                                   spring_stiffness=1000)
+        run_and_open(PREFIX + "Axi_Gap_Joined", work)
+        check(gap_part_sizes() == {"Gap_elements": 13},
+              "the gap elements of the bottom, the outer and the top edge are not read back as one part: " +
+              str(gap_part_sizes()))
+    finally:
+        pmx.model.constraints.remove([name for name in supports if pmx.model.constraints.contains(name)])
+        pmx.model.surfaces.remove([PREFIX + "Ring_Outer_Edge"])
     pmx.model.steps.remove([PREFIX + "Ring_Support_Step"])
     # CalculiX itself scales a mass for the segment, as it does a load. A distributed mass of 0.05 on the ring, carried
     # by five springs of 100, moves it by 0.1 under a gravity of 1000, and it is spread by the revolved area

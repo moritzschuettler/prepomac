@@ -21,7 +21,7 @@ namespace vtkControl
     public partial class vtkControl
     {
         // Variables
-        private Dictionary<string, Tuple<VtkNativeView, vtkMaxActor, int, PartExchangeData>> _nativeVolumeGrids;
+        private Dictionary<string, Tuple<VtkNativeView, vtkMaxActor, double, PartExchangeData>> _nativeVolumeGrids;
 
 
         // Methods
@@ -133,19 +133,20 @@ namespace vtkControl
         {
             if (actor.VolumeGridProvider == null) return null;
             string sourceName = actor.VolumeGridSourceName ?? name;
-            int frameNumber = _animationActors.ContainsKey(sourceName) ? _currentAnimationFrameNumber : -1;
+            double framePosition = _animationActors.ContainsKey(sourceName)
+                ? _currentAnimationFrameNumber + _currentAnimationFrameWeight : -1;
             if (_nativeVolumeGrids == null)
-                _nativeVolumeGrids = new Dictionary<string, Tuple<VtkNativeView, vtkMaxActor, int, PartExchangeData>>();
+                _nativeVolumeGrids = new Dictionary<string, Tuple<VtkNativeView, vtkMaxActor, double, PartExchangeData>>();
             //
-            Tuple<VtkNativeView, vtkMaxActor, int, PartExchangeData> sent;
+            Tuple<VtkNativeView, vtkMaxActor, double, PartExchangeData> sent;
             if (_nativeVolumeGrids.TryGetValue(name, out sent) && sent.Item1 == _nativeMirror && sent.Item2 == actor &&
-                sent.Item3 == frameNumber) return sent.Item4;
+                sent.Item3 == framePosition) return sent.Item4;
             //
             PartExchangeData data = actor.VolumeGridProvider(sourceName);
             if (data == null || data.Nodes == null || data.Nodes.Ids == null || data.Cells == null ||
                 data.Cells.CellNodeIds == null || data.Cells.Ids == null) return null;
             _nativeMirror.SetVolumeGrid(name, VtkNativeMeshData.FromPartExchangeData(data));
-            _nativeVolumeGrids[name] = Tuple.Create(_nativeMirror, actor, frameNumber, data);
+            _nativeVolumeGrids[name] = Tuple.Create(_nativeMirror, actor, framePosition, data);
             return data;
         }
     }

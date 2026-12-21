@@ -31,7 +31,7 @@ namespace vtkn
     // The colors vtkControl formats the selection layer with
     struct HighlightColors
     {
-        double Primary[3] = { 1, 0, 0 };
+        double Primary[3] = { 30 / 255.0, 144 / 255.0, 1 };
         double Secondary[3] = { 1, 0, 0 };
     };
 
@@ -59,6 +59,8 @@ namespace vtkn
         // ApplyEdgeVisibilityAndBackfaceCullingToActor and ...ToActorEdges for the given layer
         void ApplyEdgesVisibility(vtkn_edges_visibility edgesVisibility, vtkn_layer layer, bool sectionViewActive);
         void ApplySelectionFormatting(const HighlightColors& colors);
+        // How much smaller a selected node dot is drawn, to leave room for its halo within its size
+        static constexpr float SelectionNodeHaloSize = 2;
 
         vtkActor* GetGeometry() { return Geometry; }
         vtkActor* GetElementEdges() { return ElementEdges; }
@@ -118,10 +120,16 @@ namespace vtkn
                                int modelEdgePointCount);
         bool IsAnimated() const { return !AnimationFrames.empty(); }
         void SetAnimationFrame(int frameNumber);
+        // A frame between two frames, weighted toward the next one
+        void SetAnimationFrame(int frameNumber, int nextFrameNumber, double weight);
         // SetExplodedViewActorPosition
         void SetPosition(const double position[3]);
         // The points of a symbol, which SetPoints moves instead of the glyphs it draws
         void SetSymbolInput(vtkPolyData* input) { SymbolInput = input; }
+        bool IsSymbol() const { return SymbolInput != nullptr; }
+        // The highlight of a whole part glows only when the part is small, not around each of its small edges
+        void SetIsPartHighlight(bool isPartHighlight) { PartHighlight = isPartHighlight; }
+        bool IsPartHighlight() const { return PartHighlight; }
         // UpdateMeasurementActor: the points move and the cells stay; normals (or null) move with a symbol
         void SetPoints(const double* coordinates, int count, const double* normals);
         bool GetGeometryHiddenBySectionView() const { return GeometryHiddenBySectionView; }
@@ -130,6 +138,12 @@ namespace vtkn
         void SetElementEdgesDrawnByParts(bool drawnByParts) { ElementEdgesDrawnByParts = drawnByParts; }
         // A part of the base layer with element edges draws the nodes of its surface as dots, applied with the edges
         void SetNodesVisible(bool nodesVisible) { NodesVisible = nodesVisible; }
+        // The element-wise section view draws the faces of the remaining elements of a part, whose vertices are its
+        // nodes, so they draw the nodes as the part would
+        void SetDrawsNodesOfPart(bool drawsNodesOfPart) { DrawsNodesOfPart = drawsNodesOfPart; }
+        // The cut of a volume grid meets the clipped part surface at other vertices, which leaves a crack of pixels
+        // between them, so without edges its outline is drawn as the section itself
+        void SetOutlineFillsSectionCrack(bool fills) { OutlineFillsSectionCrack = fills; }
         // An actor that is cleared and added again as it was is not built again (View::AddActor). The key of what
         // it was built from, with none of zeros
         typedef std::array<std::uint64_t, 2> SourceKey;
@@ -153,6 +167,8 @@ namespace vtkn
         void CreateFromMapper(vtkMapper* mapper);
         void ApplyStyleSizes();
         void ApplyNodesVisibility(vtkn_layer layer);
+        bool IsOutlineFillingSectionCrack() const;
+        void FormatModelEdges();
         void CullBackNodes(bool cull);
         void FlattenNodeDots(bool flatten);
         // The direction from the model to the camera of the renderer the actor is in
@@ -160,6 +176,8 @@ namespace vtkn
         vtkMTimeType GetDrawnTime();
 
         static constexpr float NodeDotSize = 3;
+        static constexpr float SelectionLineWidth = 2;
+        static constexpr double SelectionTintOpacity = 0.45;
         static constexpr const char* PointNormalsName = "Normals";
 
         vtkn_part_style Style;
@@ -191,10 +209,15 @@ namespace vtkn
             vtkn_extreme_nodes Extremes = {};
         };
         std::vector<AnimationFrame> AnimationFrames;
+        AnimationFrame BlendedAnimationFrame;
+        void ApplyAnimationFrame(const AnimationFrame& frame);
         bool GeometryHiddenBySectionView = false;
         bool ElementEdgesDrawnByParts = false;
         bool NodesVisible = false;
+        bool DrawsNodesOfPart = false;
+        bool OutlineFillsSectionCrack = false;
         bool BackNodesCulled = false;
+        bool PartHighlight = false;
         unsigned long CameraObserverTag = 0;
         vtkRenderer* HostRenderer = nullptr;
         SourceKey Source = { { 0, 0 } };
@@ -211,6 +234,8 @@ namespace vtkn
 
     // The legacy cell layout of a vtkn_mesh checked whole: every cell's node count and point indices
     void CheckMesh(const vtkn_mesh& mesh, const char* meshName);
+    // The points of an actor that renders them as spheres drawn as flat round dots at the depth of their centers
+    void DrawPointsAsFlatRoundDots(vtkActor* actor);
     // Port of AddNodeAndCellDataToPoly: triangles for the surface cells, lines for the edges, vertices, and when
     // asked the unique element edges
     void BuildPolyData(const vtkn_mesh& mesh, bool extractEdges, vtkSmartPointer<vtkPolyData>& polyActor,
@@ -220,6 +245,8 @@ namespace vtkn
     vtkSmartPointer<vtkUnstructuredGrid> BuildUnstructuredGrid(const vtkn_mesh& mesh);
     constexpr const char* SectionViewNodeIdsName = "SectionViewNodeIds";
     constexpr const char* SectionViewElementIdsName = "SectionViewElementIds";
+    // The color table indices of the elements, which the faces of a section view take from their part
+    constexpr const char* SectionViewCellColorsName = "SectionViewCellColors";
     // The style vtkMaxActor has before any data sets it, as its default constructor leaves it
     vtkn_part_style DefaultStyle();
 }

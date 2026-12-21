@@ -365,6 +365,8 @@ namespace CaeMesh
                          ", below " + MinScaledJacobian;
                 return false;
             }
+            if (!GmshInternalEdgeGrid.TryFollow(surfaceId, ref bestQuadNodeTags, bestNewTags, bestNewXyz, bestNewUv,
+                                                bestTagXyz, out reason)) return false;
             GmshSeamGridMesher.ReplaceSurfaceMesh(surfaceId, bestQuadNodeTags, bestNewTags, bestNewXyz, bestNewUv, bestTagXyz,
                                                   quads);
             return true;

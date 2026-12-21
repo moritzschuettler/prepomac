@@ -194,12 +194,13 @@ namespace vtkControl
             RunNative("SetCaptionPosition " + actor.Name, () => _nativeMirror.SetCaptionPosition(actor.Name, position));
         }
         // AddCoordinateSystemSymbol and AddMaterialAxesSymbol
-        private void AddNativeCoordinateSystemSymbol(double[] origin, double[][] axisDirections, string[] labels,
-                                                     double symbolSize, vtkRendererLayer layer, bool materialAxes)
+        private void AddNativeCoordinateSystemSymbol(string name, double[] origin, double[][] axisDirections,
+                                                     string[] labels, double symbolSize, vtkRendererLayer layer,
+                                                     bool materialAxes)
         {
             if (_nativePartsOnly && !_nativeMirrorAllGeometry) return;
             RunNative("AddCoordinateSystemSymbol", () =>
-                _nativeMirror.AddCoordinateSystemSymbol(origin, axisDirections, labels, symbolSize,
+                _nativeMirror.AddCoordinateSystemSymbol(name, origin, axisDirections, labels, symbolSize,
                                                         VtkNativePartStyle.ToNativeLayer(layer), materialAxes));
         }
         // UpdateFollowerViewPint and UpdateFollowerViewPlane: the camera moves, its points by the rotation and the
@@ -335,7 +336,8 @@ namespace vtkControl
                         hatchIndices.Add(hatchGroup, hatchIndex);
                     }
                     _nativeMirror.SetSectionViewData(actor.NativeName, VtkNativeMeshData.FromPartExchangeData(data),
-                                                     data.Nodes.Values, color, hatchIndex, actor.HasVolumeCells);
+                                                     data.Nodes.Values, data.Cells.Values, color, hatchIndex,
+                                                     actor.HasVolumeCells);
                 }
                 VtkNativeSectionView sectionView = new VtkNativeSectionView();
                 sectionView.PointX = point[0];

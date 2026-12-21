@@ -94,6 +94,18 @@ namespace APIs.Python.Model
             return PythonNameComparer.AreSame(materialName, section.MaterialName) &&
                    !_modelResolver.GetModel().Materials.ContainsKey(section.MaterialName);
         }
+        // The layers are given whole, so a layer keeps such a material by the name any layer of the section holds
+        public string GetKeptMissingLayerMaterialName(CompositeShellSection section, string materialName)
+        {
+            if (section == null) return null;
+            //
+            foreach (CompositeLayer layer in section.Layers)
+            {
+                if (PythonNameComparer.AreSame(materialName, layer.MaterialName) &&
+                    !_modelResolver.GetModel().Materials.ContainsKey(layer.MaterialName)) return layer.MaterialName;
+            }
+            return null;
+        }
         public bool IsKeptMissingRegion(Section section, object region)
         {
             RegionAPI named = region as RegionAPI;

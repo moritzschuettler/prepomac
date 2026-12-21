@@ -47,7 +47,7 @@ cat > "$STAGE/Contents/Info.plist" <<EOF
     <key>CFBundleExecutable</key><string>PrePoMaxLauncher</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>3.0</string>
+    <key>CFBundleShortVersionString</key><string>3.0.2</string>
     <key>CFBundleVersion</key><string>$VERSION</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>

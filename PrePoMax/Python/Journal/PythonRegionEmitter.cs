@@ -26,7 +26,10 @@ namespace PrePoMax.Python.Journal
             if (creationData != null && creationData.Nodes != null && creationData.Nodes.Count > 0)
                 return PythonSelectionEmitter.Emit(writer, creationData);
             //
-            if (IsInternal(regionName))
+            if (regionType == RegionTypeEnum.WholeModel)
+                return PythonJournalWriter.Join("pmx.create.region", PythonValueFormatter.Text(regionType.ToString()));
+            //
+            if (IsInternal(regionName, regionType))
                 throw new NotSupportedException("the item points at the internal region '" + regionName +
                                                 "' but carries no selection to rebuild it from");
             //
@@ -77,8 +80,14 @@ namespace PrePoMax.Python.Journal
                                             creationData.SelectItem + " items, which only an older API took; the " +
                                             "API takes the parts the dialog picks, so the selection has no API form");
         }
-        public static bool IsInternal(string regionName)
+        // The command keeps the name of the region only, and the set itself may be gone by the time the journal is
+        // written, so the name decides: a user set or surface is refused the start of it (FeMesh.GetReservedNameError).
+        // A reference point, a part and a mass section are never made from a selection, whatever they are called
+        public static bool IsInternal(string regionName, RegionTypeEnum regionType)
         {
+            if (regionType != RegionTypeEnum.NodeSetName && regionType != RegionTypeEnum.ElementSetName &&
+                regionType != RegionTypeEnum.SurfaceName) return false;
+            //
             return regionName != null && regionName.StartsWith(CaeMesh.Globals.InternalSelectionName);
         }
     }

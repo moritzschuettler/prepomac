@@ -61,6 +61,10 @@ namespace CaeResults
         private static readonly int _springMaterialId = -2;
         private static readonly int _massMaterialId = -3;
         //
+        private static readonly string _gapElementsPartName = "Gap_elements";
+        private static readonly int _lastGapElementsPartId = 9899;
+        private static readonly int _maxNumberOfGapElementPatches = 1000;
+        //
         private static HashSet<int[]> _bemaNodeIds;
         // CalculiX writes the reaction heat flux of an axisymmetric model for its 2 degree segment, while the loads, the
         // concentrated heat fluxes and the forces of the results file are given for the full revolution
@@ -200,8 +204,16 @@ namespace CaeResults
                 {
                     RemoveErrorElements(nodes, ref elements);
                     //
+                    int[] gapElementIds = GetGapElementIds(elements, gapMaterialIds, materialIdElementIds);
+                    List<int[]> gapElementPatches = GetGapElementPatches(nodes, elements, gapElementIds);
+                    for (int i = 0; i < gapElementPatches.Count; i++)
+                    {
+                        foreach (var elementId in gapElementPatches[i])
+                            elements[elementId].PartId = GetGapElementsPartId(i, gapElementPatches.Count);
+                    }
+                    //
                     FeMesh mesh = new FeMesh(nodes, elements, MeshRepresentation.Results);
-                    mesh.ResetPartsColor();
+                    if (gapElementPatches.Count > 0) RenameGapElementsParts(mesh, gapElementPatches.Count);                    mesh.ResetPartsColor();
                     result.SetMesh(mesh, nodeIdsLookUp);
                     // Material element sets
                     FeElementSet elementSet;
@@ -217,29 +229,10 @@ namespace CaeResults
                         }
                     }
                     // Gap element sets
-                    BasePart[] modifiedParts;
-                    BasePart[] newParts;
-                    List<string> partNamesToRemove = new List<string>();
-                    string oldPartName;
-                    if (gapMaterialIds.Count > 0 && materialIdElementIds.ContainsKey(_gapMaterialId))
+                    if (gapElementIds.Length > 0)
                     {
-                        elementSet = new FeElementSet(_gapMaterialName, materialIdElementIds[_gapMaterialId].ToArray());
+                        elementSet = new FeElementSet(_gapMaterialName, gapElementIds);
                         result.Mesh.AddElementSet(elementSet);
-                        result.Mesh.CreatePartsFromElementSets(new string[] { elementSet.Name }, out modifiedParts, out newParts);
-                        // Rename parts
-                        if (newParts.Count() == 1)
-                        {
-                            oldPartName = newParts[0].Name;
-                            newParts[0].Name = "Gap_elements";
-                            result.Mesh.Parts.Replace(oldPartName, newParts[0].Name, newParts[0]);
-                        }
-                        // Get part names to remove
-                        foreach (var part in modifiedParts)
-                        {
-                            if (part.Labels.Length == 0) partNamesToRemove.Add(part.Name);
-                        }
-                        // Remove parts
-                        if (partNamesToRemove.Count > 0) result.Mesh.RemoveParts(partNamesToRemove.ToArray(), out _, false);
                     }
                     // Spring element sets - *SPRING elements are not written into the frd file - this is always empty
                     if (springMaterialIds.Count > 0 && materialIdElementIds.ContainsKey(_springMaterialId))
@@ -787,6 +780,163 @@ namespace CaeResults
                 else _bemaNodeIds.Add(nodeIds);
             }
             elements.Add(element.Id, element);
+        }
+        static private int[] GetGapElementIds(Dictionary<int, FeElement> elements, HashSet<int> gapMaterialIds,
+                                              Dictionary<int, List<int>> materialIdElementIds)
+        {
+            if (gapMaterialIds == null || gapMaterialIds.Count == 0 || materialIdElementIds == null ||
+                !materialIdElementIds.TryGetValue(_gapMaterialId, out List<int> gapElementIds)) return new int[0];
+            //
+            return gapElementIds.Where(elements.ContainsKey).ToArray();
+        }
+        static private List<int[]> GetGapElementPatches(Dictionary<int, FeNode> nodes, Dictionary<int, FeElement> elements,
+                                                        int[] gapElementIds)
+        {
+            List<int[]> patches = new List<int[]>();
+            if (gapElementIds.Length == 0) return patches;
+            // The second node of a gap element lies at its surface node and the first one too when there is no offset
+            HashSet<int> gapElementIdsHash = new HashSet<int>(gapElementIds);
+            HashSet<int> gapNodeIds = new HashSet<int>();
+            Dictionary<(double, double, double), int> coorSurfaceNodeId = new Dictionary<(double, double, double), int>();
+            foreach (var elementId in gapElementIds)
+            {
+                foreach (var nodeId in elements[elementId].NodeIds)
+                {
+                    gapNodeIds.Add(nodeId);
+                    coorSurfaceNodeId[GetCoorKey(nodes[nodeId])] = -1;
+                }
+            }
+            (double, double, double) coorKey;
+            foreach (var entry in nodes)
+            {
+                if (gapNodeIds.Contains(entry.Key)) continue;
+                coorKey = GetCoorKey(entry.Value);
+                if (coorSurfaceNodeId.TryGetValue(coorKey, out int surfaceNodeId) && surfaceNodeId == -1)
+                    coorSurfaceNodeId[coorKey] = entry.Key;
+            }
+            //
+            int[] gapSurfaceNodeIds = new int[gapElementIds.Length];
+            Dictionary<int, int> surfaceNodeIdParent = new Dictionary<int, int>();
+            for (int i = 0; i < gapElementIds.Length; i++)
+            {
+                int[] nodeIds = elements[gapElementIds[i]].NodeIds;
+                gapSurfaceNodeIds[i] = coorSurfaceNodeId[GetCoorKey(nodes[nodeIds[nodeIds.Length - 1]])];
+                if (gapSurfaceNodeIds[i] == -1) gapSurfaceNodeIds[i] = coorSurfaceNodeId[GetCoorKey(nodes[nodeIds[0]])];
+                if (gapSurfaceNodeIds[i] != -1) surfaceNodeIdParent[gapSurfaceNodeIds[i]] = gapSurfaceNodeIds[i];
+            }
+            // Supported faces that no other element shares connect their surface nodes into a patch
+            CompareIntArray comparer = new CompareIntArray();
+            Dictionary<int[], int> supportedFaceCount = new Dictionary<int[], int>(comparer);
+            List<int[]> elementFaces = new List<int[]>();
+            int numOfSupportedNodes;
+            foreach (var entry in elements)
+            {
+                if (gapElementIdsHash.Contains(entry.Key)) continue;
+                //
+                numOfSupportedNodes = 0;
+                foreach (var nodeId in entry.Value.NodeIds)
+                {
+                    if (surfaceNodeIdParent.ContainsKey(nodeId)) numOfSupportedNodes++;
+                }
+                if (numOfSupportedNodes < 2) continue;
+                //
+                elementFaces.Clear();
+                foreach (var cell in entry.Value.GetAllVtkCells())
+                {
+                    if (!cell.All(surfaceNodeIdParent.ContainsKey)) continue;
+                    int[] face = (int[])cell.Clone();
+                    Array.Sort(face);
+                    if (!elementFaces.Any(elementFace => comparer.Equals(elementFace, face))) elementFaces.Add(face);
+                }
+                foreach (var face in elementFaces)
+                {
+                    supportedFaceCount.TryGetValue(face, out int count);
+                    supportedFaceCount[face] = count + 1;
+                }
+            }
+            foreach (var entry in supportedFaceCount)
+            {
+                if (entry.Value != 1) continue;
+                for (int i = 1; i < entry.Key.Length; i++) JoinRoots(surfaceNodeIdParent, entry.Key[0], entry.Key[i]);
+            }
+            // Patches in the order of their first gap element - gap elements without a surface node form the last one
+            Dictionary<int, List<int>> rootPatch = new Dictionary<int, List<int>>();
+            List<List<int>> patchElementIds = new List<List<int>>();
+            List<int> unmatchedElementIds = new List<int>();
+            List<int> elementIds;
+            int root;
+            for (int i = 0; i < gapElementIds.Length; i++)
+            {
+                if (gapSurfaceNodeIds[i] == -1)
+                {
+                    unmatchedElementIds.Add(gapElementIds[i]);
+                    continue;
+                }
+                root = GetRoot(surfaceNodeIdParent, gapSurfaceNodeIds[i]);
+                if (!rootPatch.TryGetValue(root, out elementIds))
+                {
+                    elementIds = new List<int>();
+                    rootPatch.Add(root, elementIds);
+                    patchElementIds.Add(elementIds);
+                }
+                elementIds.Add(gapElementIds[i]);
+            }
+            if (unmatchedElementIds.Count > 0) patchElementIds.Add(unmatchedElementIds);
+            //
+            if (patchElementIds.Count > _maxNumberOfGapElementPatches) patches.Add(gapElementIds);
+            else foreach (var patch in patchElementIds) patches.Add(patch.ToArray());
+            return patches;
+        }
+        static private (double, double, double) GetCoorKey(FeNode node)
+        {
+            return (node.X, node.Y, node.Z);
+        }
+        static private int GetRoot(Dictionary<int, int> parent, int nodeId)
+        {
+            int root = nodeId;
+            while (parent[root] != root) root = parent[root];
+            //
+            int next;
+            while (parent[nodeId] != root)
+            {
+                next = parent[nodeId];
+                parent[nodeId] = root;
+                nodeId = next;
+            }
+            return root;
+        }
+        static private void JoinRoots(Dictionary<int, int> parent, int nodeId1, int nodeId2)
+        {
+            int root1 = GetRoot(parent, nodeId1);
+            int root2 = GetRoot(parent, nodeId2);
+            if (root1 != root2) parent[Math.Max(root1, root2)] = Math.Min(root1, root2);
+        }
+        static private int GetGapElementsPartId(int patchIndex, int numOfPatches)
+        {
+            return _lastGapElementsPartId - numOfPatches + 1 + patchIndex;
+        }
+        static private void RenameGapElementsParts(FeMesh mesh, int numOfPatches)
+        {
+            int firstGapElementsPartId = GetGapElementsPartId(0, numOfPatches);
+            List<BasePart> gapElementsParts = new List<BasePart>();
+            int maxOtherPartId = 0;
+            foreach (var entry in mesh.Parts)
+            {
+                if (entry.Value.PartId >= firstGapElementsPartId && entry.Value.PartId <= _lastGapElementsPartId)
+                    gapElementsParts.Add(entry.Value);
+                else if (entry.Value.PartId > maxOtherPartId) maxOtherPartId = entry.Value.PartId;
+            }
+            gapElementsParts.Sort((part1, part2) => part1.PartId.CompareTo(part2.PartId));
+            //
+            string oldPartName;
+            for (int i = 0; i < gapElementsParts.Count; i++)
+            {
+                oldPartName = gapElementsParts[i].Name;
+                mesh.ChangePartId(oldPartName, maxOtherPartId + 1 + i);
+                gapElementsParts[i].Name = gapElementsParts.Count == 1 ? _gapElementsPartName :
+                                                                          _gapElementsPartName + "-" + (i + 1);
+                mesh.Parts.Replace(oldPartName, gapElementsParts[i].Name, gapElementsParts[i]);
+            }
         }
         static private void RemoveErrorElements(Dictionary<int, FeNode> nodes, ref Dictionary<int, FeElement> elements)
         {

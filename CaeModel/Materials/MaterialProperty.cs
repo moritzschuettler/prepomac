@@ -39,6 +39,12 @@ namespace CaeModel
 
 
         // Methods                                                                                                                  
+        protected double CheckPoissonsRatio(double value)
+        {
+            if (double.IsNaN(value) || value <= -1 || value >= 0.5)
+                throw new CaeException("The Poisson's ratio must be larger than -1 and smaller than 0.5.");
+            else return value;
+        }
         // IContainsEquations
         public abstract void CheckEquations();
         public virtual bool TryCheckEquations()

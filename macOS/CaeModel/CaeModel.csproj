@@ -152,8 +152,7 @@
     <Compile Include="$(RepoRoot)CaeModel\Materials\ThermalExpansion.cs" />
     <Compile Include="$(RepoRoot)CaeModel\Materials\ElasticWithDensity.cs" />
     <Compile Include="$(RepoRoot)CaeModel\Materials\Hyperelastic.cs" />
-    <Compile Include="$(RepoRoot)CaeModel\Materials\HyperelasticNeoHooke.cs" />
-    <Compile Include="$(RepoRoot)CaeModel\Materials\HyperelasticOgden.cs" />
+    <Compile Include="$(RepoRoot)CaeModel\Materials\LegacyHyperelastic.cs" />
     <Compile Include="$(RepoRoot)CaeModel\Materials\Hyperfoam.cs" />
     <Compile Include="$(RepoRoot)CaeModel\ModelProperties.cs" />
     <Compile Include="$(RepoRoot)CaeModel\Parameters\EquationParameter.cs" />
@@ -249,8 +248,6 @@
     <Compile Include="$(RepoRoot)CaeModel\FileInOut\Output\Calculix\CalDistributingWeights.cs" />
     <Compile Include="$(RepoRoot)CaeModel\FileInOut\Output\Calculix\CalReferencePoint.cs" />
     <Compile Include="$(RepoRoot)CaeModel\FileInOut\Output\Calculix\Keywords\ModelDefinition\Material\CalHyperelastic.cs" />
-    <Compile Include="$(RepoRoot)CaeModel\FileInOut\Output\Calculix\Keywords\ModelDefinition\Material\CalHyperelasticNeoHooke.cs" />
-    <Compile Include="$(RepoRoot)CaeModel\FileInOut\Output\Calculix\Keywords\ModelDefinition\Material\CalHyperelasticOgden.cs" />
     <Compile Include="$(RepoRoot)CaeModel\FileInOut\Output\Calculix\Keywords\ModelDefinition\Material\CalHyperfoam.cs" />
     <Compile Include="$(RepoRoot)CaeModel\FileInOut\Output\Calculix\Keywords\ModelDefinition\Constraints\CalRigidBody.cs" />
     <Compile Include="$(RepoRoot)CaeModel\FileInOut\Output\Calculix\Keywords\ModelDefinition\Section\CalSolidSection.cs" />
@@ -323,6 +320,8 @@
     <Compile Include="$(RepoRoot)CaeModel\Steps\StepCollection.cs" />
     <Compile Include="$(RepoRoot)CaeModel\Views\UserViewParameters.cs" />
     <Compile Include="$(RepoRoot)CaeModel\_Compatibility\InitialVelocity.cs" />
+    <Compile Include="$(RepoRoot)CaeModel\FileInOut\Output\KeywordDeckWriter.cs" />
+    <Compile Include="$(RepoRoot)CaeModel\Materials\HyperelasticTestMode.cs" />
     <Compile Include="Mac\**\*.cs" />
   </ItemGroup>
   <ItemGroup>

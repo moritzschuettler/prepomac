@@ -21,7 +21,8 @@ using CaeMesh;
 
 namespace PrePoMax.Forms
 {
-    class FrmConstraint : UserControls.FrmPropertyListView, IFormBase, IFormItemSetDataParent, IFormHighlight
+    class FrmConstraint : UserControls.FrmPropertyListView, IFormBase, IFormItemSetDataParent, IFormHighlight,
+                          IFormSymbolItemPick
     {
         // Variables                                                                                                                
         private string[] _constraintNames;
@@ -31,6 +32,7 @@ namespace PrePoMax.Forms
         private System.ComponentModel.IContainer components;
         private ToolStripMenuItem tsmiSwapMasterSlave;
         private string _prevSelectionFormProperty;
+        private bool _opening;
         private Controller _controller;
 
 
@@ -131,6 +133,16 @@ namespace PrePoMax.Forms
             if (Visible) ShowHideSelectionForm();   // accounts for minimizing/maximizing the main form
             //
             base.OnVisibleChanged(e);
+            // Opening the form selects the constraint type and the first property and shows the form, each of which
+            // highlighted the constraint and set the selection form. The highlight is done once, when the form is
+            // shown. The selection form is set while the form is hidden, so the selection it clears does not reach
+            // the region of the constraint, and once more when the form is shown
+            if (Visible && _opening)
+            {
+                _opening = false;
+                ShowHideSelectionForm();
+                HighlightConstraint();
+            }
         }
         protected override void OnListViewTypeSelectedIndexChanged()
         {
@@ -417,6 +429,7 @@ namespace PrePoMax.Forms
         {
             this.btnOkAddNew.Visible = constraintToEditName == null;
             //
+            _opening = !Visible;
             _propertyItemChanged = false;
             _constraintNames = null;
             _constraintToEditName = null;
@@ -732,7 +745,7 @@ namespace PrePoMax.Forms
                                                string[] surfaceNames, string[] cyclicSurfaceNames,
                                                string[] partNames, string[] elementSetNames)
         {
-            Color color = _controller.Settings.Pre.ConstraintSymbolColor;
+            Color color = _controller.Settings.Color.ConstraintSymbolColor;
             bool twoD = _controller.Model.Properties.ModelSpace.IsTwoD();
             // Populate list view
             ListViewItem item;
@@ -872,7 +885,7 @@ namespace PrePoMax.Forms
         //
         private void HighlightConstraint()
         {
-            if (!this.Visible) return;
+            if (!this.Visible || _opening) return;
             //
             try
             {
@@ -1007,6 +1020,7 @@ namespace PrePoMax.Forms
         }
         private void ShowHideSelectionForm()
         {
+            if (_opening && Visible) return;
             if (propertyGrid.SelectedGridItem == null || propertyGrid.SelectedGridItem.PropertyDescriptor == null) return;
             string property = propertyGrid.SelectedGridItem.PropertyDescriptor.Name;
             //
@@ -1015,9 +1029,13 @@ namespace PrePoMax.Forms
             //
             if (Constraint != null)
             {
-                ItemSetDataEditor.SelectionForm.SetOnlyGeometrySelection(false, false);
+                // A rigid body takes only geometry: enabling the mesh selection of the selection form only to disable it
+                // again below repainted the form twice
+                bool onlyGeometrySelection = Constraint is RigidBody rigidBody &&
+                                             rigidBody.RegionType == RegionTypeEnum.Selection;
+                if (!onlyGeometrySelection) ItemSetDataEditor.SelectionForm.SetOnlyGeometrySelection(false, false);
                 //
-                if (Constraint is PointSpring ps && ps.RegionType == RegionTypeEnum.Selection)
+                if (Constraint is PointSpring && _viewConstraint.IsMasterRegionPickedInView())
                     ItemSetDataEditor.SelectionForm.ShowIfHidden(this.Owner);
                 else if (Constraint is SurfaceSpring ss && ss.RegionType == RegionTypeEnum.Selection)
                     ItemSetDataEditor.SelectionForm.ShowIfHidden(this.Owner);
@@ -1075,9 +1093,9 @@ namespace PrePoMax.Forms
             string property = propertyGrid.SelectedGridItem.PropertyDescriptor.Name;
             //
             if (Constraint == null) { }
-            else if (Constraint is PointSpring ps)
+            else if (Constraint is PointSpring)
             {
-                if (ps.RegionType == RegionTypeEnum.Selection) _controller.SetSelectItemToNode();
+                if (_viewConstraint.IsMasterRegionPickedInView()) _controller.SetSelectItemToNode();
                 else _controller.SetSelectByToOff();
             }
             else if (Constraint is SurfaceSpring ss)
@@ -1183,6 +1201,8 @@ namespace PrePoMax.Forms
                 }
                 else if (Constraint is PointSpring ps)
                 {
+                    if (_viewConstraint.SetMasterRegionToPickedSelection(ids)) ShowHideSelectionForm();
+                    //
                     if (ps.RegionType == RegionTypeEnum.Selection)
                     {
                         ps.CreationIds = ids;
@@ -1304,6 +1324,21 @@ namespace PrePoMax.Forms
         {
             if (!_closing) HighlightConstraint();
         }
+        // IFormSymbolItemPick
+        public bool PickSymbolItem(NamedClass item, Keys modifierKeys)
+        {
+            Constraint constraint = Constraint;
+            if (constraint == null) return false;
+            //
+            if (item is FeReferencePoint && _viewConstraint.SetMasterRegionToPickedReferencePoint(item.Name))
+                ShowHideSelectionForm();
+            else return false;
+            //
+            propertyGrid.Refresh();
+            _propertyItemChanged = true;
+            Highlight();
+            return true;
+        }
         // IFormItemSetDataParent
         public bool IsSelectionGeometryBased()
         {
@@ -1330,11 +1365,9 @@ namespace PrePoMax.Forms
                     if (co.CreationData != null) return co.CreationData.IsGeometryBased();
                     else return true;
                 }
-                else if (constraint is RigidBody rb)
-                {
-                    if (rb.CreationData != null) return rb.CreationData.IsGeometryBased();
-                    else return true;
-                }
+                // The region of a rigid body is picked only as geometry, also when it was given by node ids; the mesh
+                // selection the selection form switched to and from cleared the region
+                else if (constraint is RigidBody) return true;
                 else if (constraint is KinematicCoupling kc)
                 {
                     if (kc.CreationData != null) return kc.CreationData.IsGeometryBased();
@@ -1413,7 +1446,8 @@ namespace PrePoMax.Forms
                 }
                 else if (constraint is RigidBody rb)
                 {
-                    if (rb.CreationData != null) return rb.CreationData.IsGeometryIdBased(defaultMode);
+                    if (rb.CreationData != null && rb.CreationData.IsGeometryBased())
+                        return rb.CreationData.IsGeometryIdBased(defaultMode);
                     else return defaultMode;
                 }
                 else if (constraint is KinematicCoupling kc)

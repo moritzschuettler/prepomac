@@ -35,6 +35,43 @@ namespace vtkn
             double length = std::sqrt(Dot(product, product));
             for (int i = 0; i < 3; i++) result[i] = length < 1E-12 ? onFailure[i] : product[i] / length;
         }
+
+        double SegmentDistance(const double position[2], const double start[2], const double end[2])
+        {
+            double direction[2] = { end[0] - start[0], end[1] - start[1] };
+            double length2 = direction[0] * direction[0] + direction[1] * direction[1];
+            double t = length2 > 0 ? ((position[0] - start[0]) * direction[0] +
+                                      (position[1] - start[1]) * direction[1]) / length2 : 0;
+            t = std::min(1.0, std::max(0.0, t));
+            return std::hypot(position[0] - start[0] - t * direction[0], position[1] - start[1] - t * direction[1]);
+        }
+    }
+
+    // The distance in pixels from a display position to what is drawn: the origin, the shafts and the ends of the
+    // shown axes; zero on them
+    double CoorSysGeometry::GetDisplayDistance(const double position[2]) const
+    {
+        const double shaftHalfWidth = 1;
+        double distance = std::max(0.0, std::hypot(position[0] - Center[0], position[1] - Center[1]) - OriginRadius);
+        for (int endId = 0; endId < NumOfEnds; endId++)
+        {
+            if (!IsEndVisible(endId)) continue;
+            distance = std::min(distance, std::max(0.0, SegmentDistance(position, Center, EndPositions[endId]) -
+                                                        shaftHalfWidth));
+            if (IsPositiveEnd(endId))
+            {
+                std::array<double, 2> baseCenter = GetConeBaseCenter(endId);
+                distance = std::min(distance, std::max(0.0, SegmentDistance(position, baseCenter.data(),
+                                                                            EndPositions[endId]) - ConeRadius));
+            }
+            else
+            {
+                distance = std::min(distance, std::max(0.0, std::hypot(position[0] - EndPositions[endId][0],
+                                                                       position[1] - EndPositions[endId][1]) -
+                                                            NegativeEndRadius));
+            }
+        }
+        return distance;
     }
 
     const double CoorSysGeometry::GlobalAxes[3][3] = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } };

@@ -20,7 +20,8 @@ using PrePoMax.Settings;
 
 namespace PrePoMax.Forms
 {
-    class FrmInitialCondition : UserControls.FrmPropertyListView, IFormBase, IFormItemSetDataParent, IFormHighlight
+    class FrmInitialCondition : UserControls.FrmPropertyListView, IFormBase, IFormItemSetDataParent, IFormHighlight,
+                                IFormSymbolItemPick
     {
         // Variables                                                                                                                
         private string[] _initialConditionNames;
@@ -332,7 +333,7 @@ namespace PrePoMax.Forms
                                                      string[] distributionNames)
         {
             ListViewItem item;
-            System.Drawing.Color color = _controller.Settings.Pre.InitialConditionSymbolColor;
+            System.Drawing.Color color = _controller.Settings.Color.InitialConditionSymbolColor;
             bool twoD = _controller.Model.Properties.ModelSpace.IsTwoD();
             // Initial temperature
             string name = "Temperature";
@@ -414,7 +415,7 @@ namespace PrePoMax.Forms
         }
         private void ShowHideSelectionForm()
         {
-            if (InitialCondition != null && InitialCondition.RegionType == RegionTypeEnum.Selection && Enabled)
+            if (InitialCondition != null && _viewInitialCondition.IsRegionPickedInView() && Enabled)
                 ItemSetDataEditor.SelectionForm.ShowIfHidden(this.Owner);
             else
                 ItemSetDataEditor.SelectionForm.Hide();
@@ -423,7 +424,7 @@ namespace PrePoMax.Forms
         }
         private void SetSelectItem()
         {
-            if (InitialCondition != null && InitialCondition.RegionType == RegionTypeEnum.Selection)
+            if (InitialCondition != null && _viewInitialCondition.IsRegionPickedInView())
             {
                 if (InitialCondition is null) { }
                 else if (InitialCondition is InitialTemperature) _controller.SetSelectItemToGeometry();
@@ -446,6 +447,9 @@ namespace PrePoMax.Forms
         {
             if (Enabled)
             {
+                if (InitialCondition != null && _viewInitialCondition.SetRegionToPickedSelection(ids))
+                    ShowHideSelectionForm();
+                //
                 if (InitialCondition != null && InitialCondition.RegionType == RegionTypeEnum.Selection)
                 {
                     if (InitialCondition is InitialTemperature || InitialCondition is InitialTranslationalVelocity ||
@@ -503,6 +507,21 @@ namespace PrePoMax.Forms
         public void Highlight()
         {
             if (!_closing) HighlightInitialCondition();
+        }
+        // IFormSymbolItemPick
+        public bool PickSymbolItem(NamedClass item, Keys modifierKeys)
+        {
+            InitialCondition initialCondition = InitialCondition;
+            if (initialCondition == null) return false;
+            //
+            if (item is FeReferencePoint && Enabled &&
+                _viewInitialCondition.SetRegionToPickedReferencePoint(item.Name)) ShowHideSelectionForm();
+            else return false;
+            //
+            propertyGrid.Refresh();
+            _propertyItemChanged = true;
+            Highlight();
+            return true;
         }
         // IFormItemSetDataParent
         public bool IsSelectionGeometryBased()

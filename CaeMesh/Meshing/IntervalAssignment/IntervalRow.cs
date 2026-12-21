@@ -36,7 +36,8 @@ namespace CaeMesh
         /// <summary>The surface whose grid the row keeps, or 0.</summary>
         public int SurfaceId { get { return _surfaceId; } }
         /// <summary>The fewest elements an AtLeastSum row lets its side carry, or an AtLeastDifference row its first side
-        /// carry more than its second.</summary>
+        /// carry more than its second; the elements an EqualSums row has its first side carry more than its
+        /// second.</summary>
         public int Bound { get { return _bound; } }
         /// <summary>The number the total of an EvenSum row is a multiple of, 2 unless set.</summary>
         public int Multiple { get { return _multiple; } }
@@ -60,12 +61,11 @@ namespace CaeMesh
         public bool IsSatisfied(Func<int, int> getCount)
         {
             int[] sums = _sides.Select(side => side.Sum(getCount)).ToArray();
-            if (_kind == IntervalRowKindEnum.EqualSums) return sums[0] == sums[1];
+            if (_kind == IntervalRowKindEnum.EqualSums) return sums[0] - sums[1] == _bound;
             if (_kind == IntervalRowKindEnum.EvenSum) return sums[0] % _multiple == 0;
             if (_kind == IntervalRowKindEnum.AtLeastSum) return sums[0] >= _bound;
             if (_kind == IntervalRowKindEnum.AtLeastDifference) return sums[0] - sums[1] >= _bound;
-            int total = sums.Sum();
-            return total % 2 == 0 && sums.All(sum => 2 * sum < total);
+            return TransfiniteSideTriple.AreCountsValid(sums);
         }
         public string Describe(Func<int, int> getCount)
         {
@@ -77,6 +77,7 @@ namespace CaeMesh
                                                                                                 getCount(id))) +
                                                            " = " + side.Sum(getCount))) +
                    (_kind == IntervalRowKindEnum.AtLeastSum ? ", at least " + _bound : "") +
+                   (_kind == IntervalRowKindEnum.EqualSums && _bound != 0 ? ", the first " + _bound + " more" : "") +
                    (_kind == IntervalRowKindEnum.AtLeastDifference ? ", the first at least " + _bound + " more" : "") +
                    (_kind == IntervalRowKindEnum.EvenSum && _multiple != 2 ? ", a multiple of " + _multiple : "");
         }

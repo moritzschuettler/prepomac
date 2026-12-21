@@ -32,6 +32,7 @@ namespace PrePoMax
         Loads = 2048,
         DefinedFields = 4096,
         MeshTypes = 8192,
-        ElementQuality = 16384
+        ElementQuality = 16384,
+        EdgeConnectivity = 32768
     }
 }

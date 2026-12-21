@@ -77,19 +77,38 @@ namespace vtkn
         vtkStandardNewMacro(ScreenSizeGlyph);
     }
 
-    // vtkControl draws the selection layer between the overlay and the widgets: four layers, widgets on top
+    // vtkControl draws the selection layer between the overlay and the widgets, with the halo of the selected lines
+    // under it, and the mouse highlight with its halo over it: seven layers, widgets on top
     void View::InitializeGeometry()
     {
-        SelectionRenderer = vtkSmartPointer<vtkRenderer>::New();
-        SelectionRenderer->SetLayer(2);
-        SelectionRenderer->InteractiveOff();
-        SelectionRenderer->SetActiveCamera(Renderer->GetActiveCamera());
-        SelectionRenderer->UseOITOff();
-        SelectionRenderer->UseDepthPeelingOff();
+        auto createLayerRenderer = [this](int layer) {
+            vtkSmartPointer<vtkRenderer> renderer = vtkSmartPointer<vtkRenderer>::New();
+            renderer->SetLayer(layer);
+            renderer->InteractiveOff();
+            renderer->SetActiveCamera(Renderer->GetActiveCamera());
+            renderer->UseOITOff();
+            renderer->UseDepthPeelingOff();
+            return renderer;
+        };
+        HaloRenderer = createLayerRenderer(2);
+        HaloRendererCommand = vtkSmartPointer<vtkCallbackCommand>::New();
+        HaloRendererCommand->SetClientData(this);
+        HaloRendererCommand->SetCallback(OnHaloRendererStart);
+        HaloRenderer->AddObserver(vtkCommand::StartEvent, HaloRendererCommand);
+        SelectionRenderer = createLayerRenderer(3);
         for (const auto& light : Lights) SelectionRenderer->AddLight(light);
-        WidgetRenderer->SetLayer(3);
-        RenderWindow->SetNumberOfLayers(4);
+        MouseHighlightHaloRenderer = createLayerRenderer(4);
+        MouseHighlightRenderer = createLayerRenderer(5);
+        for (const auto& light : Lights) MouseHighlightRenderer->AddLight(light);
+        SecondarySelectionGlow.reset(new SmallFeatureGlow(HaloRenderer, SecondarySelectionGlowDiameter));
+        SelectionGlow.reset(new SmallFeatureGlow(HaloRenderer, SelectionGlowDiameter));
+        UpdateMouseHighlightLayersDraw();
+        WidgetRenderer->SetLayer(6);
+        RenderWindow->SetNumberOfLayers(7);
+        RenderWindow->AddRenderer(HaloRenderer);
         RenderWindow->AddRenderer(SelectionRenderer);
+        RenderWindow->AddRenderer(MouseHighlightHaloRenderer);
+        RenderWindow->AddRenderer(MouseHighlightRenderer);
         CoorSysSymbols.reset(new CoorSysSymbolSet());
         CoorSysSymbols->SetRenderer(OverlayRenderer);
         CoorSysSelectionSymbols.reset(new CoorSysSymbolSet());
@@ -100,14 +119,14 @@ namespace vtkn
     }
 
     // AddCoordinateSystemSymbol and AddMaterialAxesSymbol
-    void View::AddCoordinateSystemSymbol(const double origin[3], const double axisDirections[3][3],
-                                         const std::array<std::string, 3>& labels, double symbolSize, vtkn_layer layer,
-                                         bool materialAxes)
+    void View::AddCoordinateSystemSymbol(const std::string& name, const double origin[3],
+                                         const double axisDirections[3][3], const std::array<std::string, 3>& labels,
+                                         double symbolSize, vtkn_layer layer, bool materialAxes)
     {
         CoorSysSymbolSet* symbols = materialAxes ? MaterialAxesSelectionSymbols.get()
                                                  : layer == VTKN_LAYER_SELECTION ? CoorSysSelectionSymbols.get()
                                                                                  : CoorSysSymbols.get();
-        symbols->AddSymbol(origin, axisDirections, labels, symbolSize);
+        symbols->AddSymbol(name, origin, axisDirections, labels, symbolSize);
     }
 
     vtkRenderer* View::GetLayerRenderer(const PartActor& actor)
@@ -259,6 +278,8 @@ namespace vtkn
             actor->AddTo(GetLayerRenderer(*actor));
             actor->GetGeometry()->PickableOff();
             actor->ApplySelectionFormatting(Highlight);
+            AddSelectionHalo(*actor);
+            if (actor->IsSymbol()) SelectedSymbolNames[actor.get()] = name;
             SelectedParts.push_back(std::move(actor));
         }
         if (added->IsAPart()) ApplyEdgesVisibilityAndBackfaceCulling();
@@ -399,6 +420,7 @@ namespace vtkn
             highlight.reset(new PartActor(style, silhouette->GetOutputPort()));
         }
         highlight->GetGeometry()->PickableOff();
+        highlight->SetIsPartHighlight(true);
         AddActor("highlight", std::move(highlight));
         // The section faces of a cut part are highlighted by their outline, as HighlightActor highlighted the
         // section view actor of the part by its name
@@ -441,7 +463,7 @@ namespace vtkn
             if (entry != OverlayParts.end()) entry->second->SetVisible(true);
         }
         ApplyEdgesVisibilityAndBackfaceCulling();
-        AdjustCameraDistanceAndClipping();
+        AdjustCameraAfterAdd();
     }
 
     void View::HideShowActor(PartActor* actor, bool visible)
@@ -515,8 +537,10 @@ namespace vtkn
         if (what != VTKN_CLEAR_OVERLAY)
         {
             for (PartActor* actor : GetBaseActors()) actor->UpdateColor();
+            ClearSelectionHalos();
             for (const auto& actor : SelectedParts) actor->RemoveFrom(GetLayerRenderer(*actor));
             SelectedParts.clear();
+            SelectedSymbolNames.clear();
             RemoveCaptions(VTKN_LAYER_SELECTION, nullptr);
             CoorSysSelectionSymbols->Clear();
             MaterialAxesSelectionSymbols->Clear();
@@ -548,12 +572,25 @@ namespace vtkn
         Require(primary != nullptr && secondary != nullptr, "The highlight colors must not be null.");
         std::copy(primary, primary + 3, Highlight.Primary);
         std::copy(secondary, secondary + 3, Highlight.Secondary);
-        for (const auto& actor : SelectedParts) actor->ApplySelectionFormatting(Highlight);
+        ClearSelectionHalos();
+        for (const auto& actor : SelectedParts)
+        {
+            actor->ApplySelectionFormatting(Highlight);
+            AddSelectionHalo(*actor);
+        }
         for (CaptionEntry& entry : Captions)
         {
             if (entry.Layer == VTKN_LAYER_SELECTION) ApplyCaptionSelectionFormatting(entry);
         }
         CoorSysSelectionSymbols->SetOverrideColor(Highlight.Primary);
+    }
+
+    void View::SetSelectionGlow(bool enabled)
+    {
+        if (SelectionGlowEnabled == enabled) return;
+        SelectionGlowEnabled = enabled;
+        ClearSelectionHalos();
+        for (const auto& actor : SelectedParts) AddSelectionHalo(*actor);
     }
 
     // Port of the AddOriented* methods, AddSphereActor and AddSymbolEdges: the symbol source is glyphed onto the
@@ -674,6 +711,13 @@ namespace vtkn
     {
         for (PartActor* actor : GetBaseActors())
             if (actor->IsAnimated()) actor->SetAnimationFrame(frameNumber);
+        AdjustCameraDistanceAndClipping();
+    }
+
+    void View::SetAnimationFrame(int frameNumber, int nextFrameNumber, double weight)
+    {
+        for (PartActor* actor : GetBaseActors())
+            if (actor->IsAnimated()) actor->SetAnimationFrame(frameNumber, nextFrameNumber, weight);
         AdjustCameraDistanceAndClipping();
     }
 

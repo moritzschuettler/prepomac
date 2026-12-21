@@ -55,16 +55,19 @@ namespace APIs.Python.Model
                    "larger, or not larger, than the limit using command history. The metric is a standard metric " +
                    "(ScaledJacobian, AspectRatio, EdgeRatio, MinimumAngle, MaximumAngle, Skew, Warpage or Taper) " +
                    "or a gmsh quality measure such as minSICN or gamma, in any case, and the name must not be used " +
-                   "by another mesh entity.",
+                   "by another mesh entity. The element shapes (Triangle, Quadrilateral, Tetrahedron, Pyramid, Wedge " +
+                   "or Hexahedron, linear and parabolic alike) limit the set to elements of those shapes; None " +
+                   "takes all of them.",
                    Arguments = "name: str, metric: str, part_names: list[str] or str, larger_than: bool, " +
-                               "limit: float", Returns = "ElementSet")]
+                               "limit: float, element_shapes: list[str] or str = None", Returns = "ElementSet")]
         public ElementSetAPI add_from_quality(object name, object metric, object part_names, object larger_than,
-                                              object limit)
+                                              object limit, object element_shapes = null)
         {
             string nameText = PythonValueConverter.ToText(name, "name", false);
             string metricText = PythonValueConverter.ToText(metric, "metric", false);
             bool largerThan = PythonValueConverter.ToBool(larger_than, "larger_than");
-            _meshEditService.CreateElementSetFromQuality(nameText, metricText, part_names, largerThan, limit);
+            _meshEditService.CreateElementSetFromQuality(nameText, metricText, part_names, largerThan, limit,
+                                                         element_shapes);
             return this[nameText];
         }
 

@@ -1439,32 +1439,44 @@ namespace CaeMesh
         /// </summary>
         public bool IsSurfaceACylinderLike(int surfaceId, out int directionEdgeId)
         {
+            return IsSurfaceACylinderLike(_faceEdgeIds[surfaceId], out directionEdgeId);
+        }
+        /// <summary>
+        /// IsSurfaceACylinderLike for the given edges of a face, as those it has without the edges lying inside it.
+        /// </summary>
+        public bool IsSurfaceACylinderLike(int[] faceEdgeIds, out int directionEdgeId)
+        {
             directionEdgeId = -1;
-            int[] edgeIds = _faceEdgeIds[surfaceId].Distinct().ToArray();
+            int[] edgeIds = faceEdgeIds.Distinct().ToArray();
             if (edgeIds.Length < 3) return false;
-            Dictionary<int, HashSet<int>> edgeIdVertexIds = new Dictionary<int, HashSet<int>>();
-            foreach (var edgeId in edgeIds) edgeIdVertexIds[edgeId] = GetVertexNodeIdsForEdgeIds(new int[] { edgeId });
+            HashSet<int> allVertexNodeIds = new HashSet<int>(_vertexNodeIds);
+            Dictionary<int, int[]> edgeIdVertexIds = new Dictionary<int, int[]>();
+            foreach (var edgeId in edgeIds)
+                edgeIdVertexIds[edgeId] = GetNodeIdsForEdgeId(edgeId).Where(allVertexNodeIds.Contains).ToArray();
+            // Every vertex of a rim is met twice, a closed edge meeting its own vertex twice. Taking the seam away
+            // takes one meeting from each of its two vertices, so the seam can only join the two vertices met three
+            // times when every other vertex is met twice
+            Dictionary<int, int> vertexIdDegree = GetVertexDegrees(edgeIds, edgeIdVertexIds, -1);
+            int[] oddVertexIds = vertexIdDegree.Where(entry => entry.Value != 2).Select(entry => entry.Key).ToArray();
+            if (oddVertexIds.Length != 2 || oddVertexIds.Any(id => vertexIdDegree[id] != 3)) return false;
             foreach (var seamEdgeId in edgeIds)
             {
-                if (edgeIdVertexIds[seamEdgeId].Count != 2) continue;
-                // Every vertex of a rim is met twice, a closed edge meeting its own vertex twice
-                Dictionary<int, int> vertexIdDegree = new Dictionary<int, int>();
+                int[] seamVertexIds = edgeIdVertexIds[seamEdgeId];
+                if (seamVertexIds.Length != 2 || !oddVertexIds.Contains(seamVertexIds[0]) ||
+                    !oddVertexIds.Contains(seamVertexIds[1])) continue;
+                //
                 Dictionary<int, int> vertexIdRoot = new Dictionary<int, int>();
                 foreach (var edgeId in edgeIds)
                 {
                     if (edgeId == seamEdgeId) continue;
-                    int[] vertexIds = edgeIdVertexIds[edgeId].ToArray();
+                    int[] vertexIds = edgeIdVertexIds[edgeId];
                     foreach (var vertexId in vertexIds)
                     {
-                        int degree;
-                        vertexIdDegree.TryGetValue(vertexId, out degree);
-                        vertexIdDegree[vertexId] = degree + (vertexIds.Length == 1 ? 2 : 1);
                         if (!vertexIdRoot.ContainsKey(vertexId)) vertexIdRoot[vertexId] = vertexId;
                     }
                     if (vertexIds.Length == 2) Unite(vertexIdRoot, vertexIds[0], vertexIds[1]);
                 }
-                if (vertexIdDegree.Values.Any(degree => degree != 2)) continue;
-                int[] seamVertexIds = edgeIdVertexIds[seamEdgeId].ToArray();
+                if (GetVertexDegrees(edgeIds, edgeIdVertexIds, seamEdgeId).Values.Any(degree => degree != 2)) continue;
                 if (!vertexIdRoot.ContainsKey(seamVertexIds[0]) || !vertexIdRoot.ContainsKey(seamVertexIds[1])) continue;
                 HashSet<int> rims = new HashSet<int>(vertexIdRoot.Keys.ToArray().Select(id => Find(vertexIdRoot, id)));
                 if (rims.Count != 2 || Find(vertexIdRoot, seamVertexIds[0]) == Find(vertexIdRoot, seamVertexIds[1]))
@@ -1474,6 +1486,23 @@ namespace CaeMesh
                 return true;
             }
             return false;
+        }
+        private static Dictionary<int, int> GetVertexDegrees(int[] edgeIds, Dictionary<int, int[]> edgeIdVertexIds,
+                                                             int skippedEdgeId)
+        {
+            Dictionary<int, int> vertexIdDegree = new Dictionary<int, int>();
+            foreach (var edgeId in edgeIds)
+            {
+                if (edgeId == skippedEdgeId) continue;
+                int[] vertexIds = edgeIdVertexIds[edgeId];
+                foreach (var vertexId in vertexIds)
+                {
+                    int degree;
+                    vertexIdDegree.TryGetValue(vertexId, out degree);
+                    vertexIdDegree[vertexId] = degree + (vertexIds.Length == 1 ? 2 : 1);
+                }
+            }
+            return vertexIdDegree;
         }
         private static int Find(Dictionary<int, int> parent, int id)
         {

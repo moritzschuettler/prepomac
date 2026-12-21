@@ -25,6 +25,10 @@ namespace APIs.Python.Model
 
 
         // Methods
+        protected override bool IsMadeFromSelection()
+        {
+            return false;
+        }
         public string[] GetNames()
         {
             FeMesh mesh = GetMeshOrNull();

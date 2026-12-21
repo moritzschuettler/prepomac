@@ -24,15 +24,17 @@ namespace FileInOut.Output.Calculix
         // Variables                                                                                                                
         [PmxKey(0)] private GravityLoad _load;
         [PmxKey(1)] private ComplexLoadTypeEnum _complexLoadType;
+        [PmxKey(2)] private string[] _regionNames;
 
 
         // Properties                                                                                                               
 
 
         // Constructor                                                                                                              
-        public CalGravityLoad(GravityLoad load, ComplexLoadTypeEnum complexLoadType)
+        public CalGravityLoad(GravityLoad load, string[] regionNames, ComplexLoadTypeEnum complexLoadType)
         {
             _load = load;
+            _regionNames = regionNames;
             _complexLoadType = complexLoadType;
         }
 
@@ -60,9 +62,12 @@ namespace FileInOut.Output.Calculix
             Vec3D f = ratio * new Vec3D(_load.F1.Value, _load.F2.Value, _load.F3.Value);
             double len = f.Normalize();
             //
-            sb.AppendFormat("{0}, Grav, {1}, {2}, {3}, {4}", _load.RegionName, len.ToCalculiX16String(),
-                            f.X.ToCalculiX16String(), f.Y.ToCalculiX16String(), f.Z.ToCalculiX16String());
-            sb.AppendLine();
+            foreach (var regionName in _regionNames)
+            {
+                sb.AppendFormat("{0}, Grav, {1}, {2}, {3}, {4}", regionName, len.ToCalculiX16String(),
+                                f.X.ToCalculiX16String(), f.Y.ToCalculiX16String(), f.Z.ToCalculiX16String());
+                sb.AppendLine();
+            }
             return sb.ToString();
         }
     }

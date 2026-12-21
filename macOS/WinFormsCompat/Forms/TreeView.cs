@@ -658,6 +658,8 @@ namespace System.Windows.Forms
         }
         internal void ScrollIntoView(TreeNode node)
         {
+            // A script selects items from its own thread
+            if (!Avalonia.Threading.Dispatcher.UIThread.CheckAccess()) { Toolkit.OnUiThread(() => ScrollIntoView(node)); return; }
             EnsureLayout();
             _scroll.EnsureVisible(node.RowBounds);
         }

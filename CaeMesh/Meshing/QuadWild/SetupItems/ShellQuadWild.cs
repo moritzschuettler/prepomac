@@ -79,6 +79,11 @@ namespace CaeMesh
             get { return _transfiniteAngleDeg; }
             set { _transfiniteAngleDeg = Math.Max(90, Math.Min(180, value)); }
         }
+        public double TransfiniteMinAngleDeg
+        {
+            get { return 180 - _transfiniteAngleDeg; }
+            set { TransfiniteAngleDeg = 180 - value; }
+        }
 
 
         // Constructors
@@ -167,7 +172,7 @@ namespace CaeMesh
             _countSearch = 0;
             _transfiniteThreeSided = TransfiniteThreeSidedEnum.Mapped;
             _transfiniteFourSided = true;
-            _transfiniteAngleDeg = 135;
+            _transfiniteAngleDeg = 150;
         }
         public void CopyFrom(ShellQuadWild shellQuadWild)
         {

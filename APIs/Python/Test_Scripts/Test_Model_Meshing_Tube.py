@@ -32,8 +32,8 @@
 #  - Table: per tube and size, gmsh's free mesh under QuadDominant - the meshing before the tubes, with
 #    transfinite_submapped=False - against the tube under QuadDominant: quads, worst scaled Jacobian in space, irregular inner
 #    nodes and time.
-#  - Pinned counts on the cylinder: 30 elements on one rim are carried to the other; 20 and 24 on the two leave it free
-#    with a message; 7 on the seam give 7 layers.
+#  - Pinned counts on the cylinder: 30 elements on one rim are carried to the other; 20 and 24 give a transition in either order;
+#    an odd difference falls back; 7 on the seam give 7 layers.
 #  - Second order: the cylinder with Simple is quads of 8 nodes only, a tube.
 #  - The part of three faces: the cylinder and the cone are tubes, their three circles carry the same number of elements,
 #    and the disc, a face of one closed edge and no corner, is a lens face (Test_Model_Meshing_Lens_Planar): quads
@@ -280,10 +280,11 @@ def node_normals(face):
     return normals
 
 
-def min_scaled_jacobian(face):
+def min_scaled_jacobian(face, normals=None):
     """The smallest sine of a corner in space against the normal of the mesh at its node, a triangle scaled so that 60
     degrees count as 1; negative where an element folds."""
-    normals = node_normals(face)
+    if normals is None:
+        normals = node_normals(face)
     worst = 1.0
     for element in face.elements:
         n = len(element)
@@ -511,17 +512,46 @@ def check_pins(parts):
     n, m, quality = check_tube_mesh(face, tube, "the cylinder with 30 elements on a rim")
     check(n == 30 and len(output_messages(part.name)) == 0, "30 elements on one rim are not carried to the other: " + str(n))
     print("cylinder with 30 elements on a rim: a tube of", n, "x", m, "worst scaled Jacobian", round(quality, 3))
-    # 20 and 24 leave it free with a message
-    mesh(part, "Simple", SIZES[0], pins=[(first, 20), (second, 24)])
+    for a, b in [(20, 24), (24, 20)]:
+        mesh(part, "Simple", SIZES[0], pins=[(first, a), (second, b)])
+        face = FaceMesh(part.name)
+        rims = [rim_nodes(tube, k) for k in (0, 1)]
+        seam = nodes_on(tube.geometry_ids[tube.seam])
+        check(face.kinds() == (218, 0) and not output_messages(part.name), "the unequal cylinder fell back")
+        check(boundary_nodes(face.elements) == rims[0] | rims[1], "the cylinder changed its boundary")
+        for rim, count in zip(rims, (a, b)):
+            z = round(face.xyz[next(iter(rim))][2], 6)
+            expected = sorted((round(20 + 20 * math.cos(2 * math.pi * i / count), 6),
+                               round(20 * math.sin(2 * math.pi * i / count), 6), z) for i in range(count))
+            check(face.points(rim) == expected, "the cylinder moved a pinned rim node")
+        check(seam <= face.used_nodes() and face.points(seam) == [(40, 0, 5 * j) for j in range(11)],
+              "the transition changed a seam node")
+        valence = valences(face.elements)
+        check(sorted(valence[n] for n in irregular_inner_nodes(face.elements)) == [3, 3, 5, 5], "unexpected cylinder transition")
+        # Judge every corner against the analytic cylinder normal, oriented with the fixture surface.
+        node = next(iter(rims[0]))
+        x, y, _ = face.xyz[node]
+        normal = node_normals(face)[node]
+        sign = 1 if (x - 20) * normal[0] + y * normal[1] > 0 else -1
+        normals = {n: (sign * (x - 20) / 20, sign * y / 20, 0) for n, (x, y, z) in face.xyz.items()}
+        quality = min_scaled_jacobian(face, normals)
+        check(quality >= 0.2, "the unequal cylinder has a folded or low-quality quad")
+        print("cylinder transition", a, b, "quads", len(face.elements), "minimum scaled Jacobian", quality)
+    mesh(part, "SimpleFullQuad", SIZES[0], second_order=True, pins=[(first, 20), (second, 24), (tube.seam, 8)])
     face = FaceMesh(part.name)
+    seam = nodes_on(tube.geometry_ids[tube.seam])
+    check(set(face.node_counts) == {8} and face.kinds() == (174, 0) and not output_messages(part.name),
+          "the full-quad transition lost a layer or a quadratic element")
+    check([len(rim_nodes(tube, k)) for k in (0, 1)] == [40, 48] and len(seam) == 17 and
+          face.points(seam & face.used_nodes()) == [(40, 0, 6.25 * j) for j in range(9)],
+          "the quadratic transition changed the pinned rims or seam")
+    mesh(part, "Simple", SIZES[0], pins=[(first, 20), (second, 23)])
     messages = output_messages(part.name)
-    print("cylinder with 20 and 24 elements on its rims:", face.kinds(), "irregular", len(irregular_inner_nodes(
-          [e for e in face.elements if len(e) == 4])), messages)
-    check(len(messages) == 1 and messages[0].startswith("Tube mapping:") and "is meshed free" in messages[0] and
-          "20" in messages[0] and "24" in messages[0], "20 and 24 elements must leave the cylinder free with a message: " +
-          str(messages))
-    check(face.kinds()[1] > 0 or len(irregular_inner_nodes(face.elements)) > 0, "the cylinder with 20 and 24 elements " +
-          "is still a tube")
+    check(any("Tube mapping:" in line and "is meshed free" in line for line in messages), "odd rim difference: " + str(messages))
+    mesh(part, "Simple", SIZES[0], pins=[(first, 20), (second, 24), (tube.seam, 2)])
+    messages = output_messages(part.name)
+    check(any("is meshed free" in line and "three seam intervals" in line for line in messages),
+          "the transition needs an interior row on each side: " + str(messages))
     # 7 on the seam give 7 layers
     mesh(part, "QuadDominant", SIZES[0], pins=[(tube.seam, 7)])
     face = FaceMesh(part.name)

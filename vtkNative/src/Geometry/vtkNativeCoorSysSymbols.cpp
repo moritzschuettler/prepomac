@@ -133,12 +133,13 @@ namespace vtkn
         }
     }
 
-    void CoorSysSymbolSet::AddSymbol(const double origin[3], const double axisDirections[3][3],
+    void CoorSysSymbolSet::AddSymbol(const std::string& name, const double origin[3], const double axisDirections[3][3],
                                      const std::array<std::string, 3>& labels, double symbolSize)
     {
         double shaftLength = CoorSysGeometry::GetShaftLengthOfSymbol(symbolSize);
         UpdateLabelTextProperty(shaftLength);
         std::unique_ptr<Symbol> symbol(new Symbol());
+        symbol->Name = name;
         std::copy(origin, origin + 3, symbol->Origin);
         for (int i = 0; i < 3; i++) std::copy(axisDirections[i], axisDirections[i] + 3, symbol->AxisDirections[i]);
         symbol->Labels = labels;
@@ -173,6 +174,25 @@ namespace vtkn
         // The shared poly data is emptied so that the removed symbols stop being drawn
         GenerateShaftsAndEnds();
         GeometryGenerated = false;
+    }
+
+    std::string CoorSysSymbolSet::Pick(double x, double y, double distance)
+    {
+        GenerateGeometry(false);
+        if (!GeometryGenerated) return std::string();
+        //
+        const double position[2] = { x, y };
+        std::string name;
+        double closestDistance = distance;
+        for (Symbol* symbol : GetSymbolsSortedByDepth())
+        {
+            if (symbol->Name.empty()) continue;
+            double symbolDistance = symbol->Geometry.GetDisplayDistance(position);
+            if (symbolDistance > closestDistance) continue;
+            closestDistance = symbolDistance;
+            name = symbol->Name;
+        }
+        return name;
     }
 
     void CoorSysSymbolSet::GenerateGeometry(bool force)

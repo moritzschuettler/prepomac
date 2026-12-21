@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 /* Raised whenever this area changes incompatibly */
-#define VTKN_GEOMETRY_API_VERSION 11
+#define VTKN_GEOMETRY_API_VERSION 13
 
 /* Mirrors vtkRendererLayer of vtkControl: the base layer, the selection layer drawn over it, the overlay layer */
 typedef enum vtkn_layer
@@ -202,6 +202,8 @@ typedef struct vtkn_part_style
     int32_t section_view_possible;
     /* The actor is the points of the geometry as vertices, as vtkControl.AddPoints draws them */
     int32_t nodal;
+    /* A surface in the selection layer is drawn as a see-through tint of the highlight color, not as a solid fill */
+    int32_t selection_tint;
 } vtkn_part_style;
 
 /* Parts, the port of the part path of vtkMaxActor and AddCells. Adding a name that exists replaces that part.
@@ -267,8 +269,9 @@ VTKN_API vtkn_status VTKN_CALL vtkn_view_add_labels(vtkn_view view, const char* 
 /* AddCoordinateSystemSymbol (layer overlay or selection; selected ones in the highlight color) and
    AddMaterialAxesSymbol (material_axes, in the selection layer in the colors of the axes): a 2D triad at the display
    position of origin3 along three axis directions (axis_directions9, one after another) with three labels (a string
-   list), its shaft scaled from the symbol size as the triad widget */
-VTKN_API vtkn_status VTKN_CALL vtkn_view_add_coordinate_system_symbol(vtkn_view view, const double* origin3,
+   list), its shaft scaled from the symbol size as the triad widget. name, which a symbol pick reports, may be empty */
+VTKN_API vtkn_status VTKN_CALL vtkn_view_add_coordinate_system_symbol(vtkn_view view, const char* name,
+                                                                       const double* origin3,
                                                                        const double* axis_directions9,
                                                                        const char* labels, double symbol_size,
                                                                        int32_t layer, int32_t material_axes);
@@ -302,10 +305,13 @@ VTKN_API vtkn_status VTKN_CALL vtkn_view_update_scalar_formatting(vtkn_view view
 /* The range the last scalar formatting colored with, and whether there was one */
 VTKN_API vtkn_status VTKN_CALL vtkn_view_get_scalar_range(vtkn_view view, double* range2, int32_t* has_range);
 /* What the section view of a base actor needs: its volume grid (volume cells, null for none) with the result
-   values at its points (null for none), the color of its section faces (RGBA) and its hatch index */
+   values at its points (null for none) and the color table indices of its cells (null for none), the color of its
+   section faces (RGBA) and its hatch index */
 VTKN_API vtkn_status VTKN_CALL vtkn_view_set_section_view_data(vtkn_view view, const char* name,
                                                                 const vtkn_mesh* volume_grid, const float* values,
-                                                                int32_t value_count, const double* section_color_rgba,
+                                                                int32_t value_count, const float* cell_values,
+                                                                int32_t cell_value_count,
+                                                                const double* section_color_rgba,
                                                                 int32_t hatch_index, int32_t has_volume_cells);
 /* CreateSectionView, or UpdateSectionView when one is active */
 VTKN_API vtkn_status VTKN_CALL vtkn_view_create_section_view(vtkn_view view, const vtkn_section_view* section_view);
@@ -336,6 +342,10 @@ VTKN_API vtkn_status VTKN_CALL vtkn_view_add_animation_frame(vtkn_view view, con
                                                               int32_t model_edge_point_count);
 /* The frame every animated actor shows */
 VTKN_API vtkn_status VTKN_CALL vtkn_view_set_animation_frame(vtkn_view view, int32_t frame_number);
+/* The frame between two frames of every animated actor, its points, normals and values blended linearly with the
+   weight (0 to 1) of the next frame */
+VTKN_API vtkn_status VTKN_CALL vtkn_view_set_blended_animation_frame(vtkn_view view, int32_t frame_number,
+                                                                      int32_t next_frame_number, double weight);
 /* The bounds of the visible props of the base, selection and overlay layers (GetBoundingBox); has_bounds is 0
    when nothing is visible */
 VTKN_API vtkn_status VTKN_CALL vtkn_view_get_bounds(vtkn_view view, double* bounds6, int32_t* has_bounds);
@@ -348,6 +358,8 @@ VTKN_API vtkn_status VTKN_CALL vtkn_view_remove_overlay_actors(vtkn_view view, c
 /* The primary and secondary highlight colors, RGB in [0, 1] */
 VTKN_API vtkn_status VTKN_CALL vtkn_view_set_highlight_colors(vtkn_view view, const double* primary_rgb,
                                                                const double* secondary_rgb);
+/* Whether a selected item that is small on the screen glows in its highlight color */
+VTKN_API vtkn_status VTKN_CALL vtkn_view_set_selection_glow(vtkn_view view, int32_t enabled);
 VTKN_API vtkn_status VTKN_CALL vtkn_view_clear_actors(vtkn_view view);
 VTKN_API vtkn_status VTKN_CALL vtkn_view_set_edges_visibility(vtkn_view view, int32_t edges_visibility);
 /* Whether the parts of the base layer that have element edges draw their surface nodes as dots */

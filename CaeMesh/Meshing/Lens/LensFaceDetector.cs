@@ -58,7 +58,7 @@ namespace CaeMesh
             if (faceId >= vis.CellIdsByFace.Length || vis.FaceEdgeIds[faceId] == null) return null;
             double faceSize = Math.Sqrt(Math.Max(0, vis.FaceAreas[faceId]));
             if (!(faceSize > 0)) return null;
-            int[] edgeIds = vis.FaceEdgeIds[faceId].Distinct()
+            int[] edgeIds = TransfiniteFaceDetector.GetBoundaryEdgeIds(vis, faceId).Distinct()
                                                    .Where(edgeId => vis.EdgeLengths[edgeId] >
                                                                     MaxDegenerateLength * faceSize)
                                                    .ToArray();

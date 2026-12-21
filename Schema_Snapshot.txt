@@ -82,6 +82,7 @@ E 1014.6 member ReferencePointName
 E 1014.20 member Selection
 E 1014.30 member ContactPair
 E 1014.40 member MassSection
+E 1014.50 member WholeModel
 T 1015 class CaeGlobals.CompareDoubleArray
 T 1016 class CaeGlobals.CompareIntArray
 T 1017 class DynamicTypeDescriptor.MultiChoiceContainer
@@ -794,6 +795,9 @@ F 2098.30 #2151[] CapFaces
 F 2098.31 #2152[] LensFaces
 F 2098.32 System.Collections.Generic.Dictionary`2<System.Int32,#2132[]> EdgeIdNodes
 F 2098.33 System.Collections.Generic.Dictionary`2<System.Int32,System.Double[]> NodeIdProjectedCoor
+F 2098.34 #2156[] PatchFaces
+F 2098.35 System.Double[] LocalSizePointCoor
+F 2098.36 System.Double[] LocalSizePointSizes
 T 2099 class CaeMesh.GmshEdge
 F 2099.0 System.Int32 Id
 F 2099.1 System.Int32[] VertexIds
@@ -910,6 +914,7 @@ F 2117.15 System.Int32 _numberOfThreads
 F 2117.16 System.Boolean _transfiniteSubmapped
 T 2118 class CaeMesh.RevolveMesh
 T 2119 class CaeMesh.ShellGmsh
+F 2119.0 #2170 _boundaryLayer
 F 2119.900 System.Boolean _mergeFaces
 F 2119.901 System.Double _mergeAngleDeg
 F 2119.902 System.Double _mergeMaxSize
@@ -1028,6 +1033,9 @@ F 2137.3 System.Int32[] _errorEdgeCellIds
 F 2137.4 System.Int32[] _freeNodeIds
 F 2137.5 System.Int32[] _errorNodeIds
 F 2137.6 System.String _cadFileData
+F 2137.7 #2154[] _shellSubParts
+F 2137.8 System.Guid _shellLinkedGroupId
+F 2137.9 System.String[] _meshPartNamesToReplace
 T 2138 class CaeMesh.MeshPart
 F 2138.0 #2032 _linearBeamType
 F 2138.1 #2033 _parabolicBeamType
@@ -1117,6 +1125,7 @@ F 2148.5 System.Int32[] _edgeTurns
 F 2148.6 #2148[] _holes
 F 2148.7 System.Boolean _isRound
 F 2148.8 System.Boolean _hasUnequalRoundEdges
+F 2148.9 System.Boolean _hasSearchedTurns
 T 2149 class CaeMesh.RingFace
 F 2149.0 System.Int32 _faceId
 F 2149.1 System.Int32[] _outerVertexNodeIds
@@ -1168,6 +1177,48 @@ E 2153.17 member angleShape
 E 2153.18 member minEdge
 E 2153.19 member maxEdge
 E 2153.20 member volume
+T 2154 class CaeMesh.ShellSubPart
+F 2154.1 System.Int32 _partId
+F 2154.2 System.Drawing.Color _color
+F 2154.3 System.Int32[] _faceKeys
+T 2155 enum CaeMesh.ElementShapeEnum
+E 2155.1 member Triangle
+E 2155.2 member Quadrilateral
+E 2155.4 member Tetrahedron
+E 2155.8 member Pyramid
+E 2155.16 member Wedge
+E 2155.32 member Hexahedron
+T 2156 class CaeMesh.PatchFace
+F 2156.0 System.Int32 _faceId
+F 2156.1 System.Int32[][] _loopEdgeIds
+F 2156.2 System.Int32[][] _loopVertexIds
+F 2156.3 System.Double[] _frame
+F 2156.4 System.Boolean _mirrored
+F 2156.5 System.Int32[] _cutStartVertices
+F 2156.6 System.Int32[] _cutStartEdges
+F 2156.7 System.Double[] _cutStartShares
+F 2156.8 System.Int32[] _cutEndVertices
+F 2156.9 System.Int32[] _cutEndEdges
+F 2156.10 System.Double[] _cutEndShares
+F 2156.11 System.Boolean[] _annuli
+F 2156.12 System.Int32[][] _pieceKinds
+F 2156.13 System.Int32[][] _pieceIds
+F 2156.14 System.Double[][] _pieceFromShares
+F 2156.15 System.Double[][] _pieceToShares
+F 2156.16 System.Int32[][] _pieceDirections
+F 2156.17 System.Int32[][] _pieceEdgeTurns
+F 2156.18 System.Int32[][] _pieceCycles
+F 2156.19 System.Double[] _cutLengths
+F 2156.21 System.Int32[] _edgeImages
+F 2156.22 System.Boolean _charted
+F 2156.23 System.Double[] _cutTurnsDeg
+F 2156.24 System.Int32[] _stripCorners
+F 2156.25 System.Double[] _vertexAnglesDeg
+T 2170 enum CaeMesh.GmshBoundaryLayerEnum
+E 2170.0 member None
+E 2170.1 member Holes
+E 2170.2 member All
+E 2170.3 member Irregular
 T 3000 enum CaeModel.AmplitudeTimeSpanEnum
 E 3000.0 member StepTime
 E 3000.1 member TotalTime
@@ -1783,6 +1834,7 @@ F 3145.0 #3254 _flux
 T 3146 class FileInOut.Output.Calculix.CalCentrifLoad
 F 3146.0 #3255 _load
 F 3146.1 #3154 _complexLoadType
+F 3146.2 System.String[] _regionNames
 T 3147 class FileInOut.Output.Calculix.CalCFlux
 F 3147.0 #3256 _flux
 T 3148 class FileInOut.Output.Calculix.CalCLoad
@@ -1802,6 +1854,7 @@ F 3151.1 #2085 _surface
 T 3152 class FileInOut.Output.Calculix.CalGravityLoad
 F 3152.0 #3261 _load
 F 3152.1 #3154 _complexLoadType
+F 3152.2 System.String[] _regionNames
 T 3153 class FileInOut.Output.Calculix.CalLoad
 F 3153.0 #3123 _opType
 T 3154 enum FileInOut.Output.Calculix.ComplexLoadTypeEnum
@@ -2470,6 +2523,7 @@ F 3286.1 #3154 _complexLoadType
 F 3286.2 System.Double[] _uniformForce
 F 3286.3 System.Int32[] _elementIds
 F 3286.4 System.Double[][] _elementForces
+F 3286.5 System.String[] _regionNames
 T 3287 class CaeModel.EdgeLoad
 F 3287.0 System.String _regionName
 F 3287.1 #1014 _regionType
@@ -2491,6 +2545,21 @@ F 3288.6 System.Double[] _values
 T 3289 enum CaeModel.EdgeLoadDirectionEnum
 E 3289.0 member Components
 E 3289.1 member Normal
+T 3290 enum CaeModel.HyperelasticModel
+E 3290.0 member NeoHooke
+E 3290.1 member MooneyRivlin
+E 3290.2 member Yeoh
+E 3290.3 member ArrudaBoyce
+E 3290.4 member Ogden
+E 3290.5 member Polynomial
+E 3290.6 member ReducedPolynomial
+T 3291 class CaeModel.Hyperelastic
+F 3291.0 #3290 _model
+F 3291.1 System.Int32 _order
+F 3291.2 #1019[][] _coefficientsTemp
+T 3292 class FileInOut.Output.Calculix.CalHyperelastic
+F 3292.0 #3291 _hyperelastic
+F 3292.1 System.Boolean _temperatureDependent
 T 5000 class CaeResults.PlyStiffness
 F 5000.0 System.Double _q11
 F 5000.1 System.Double _q22
@@ -3235,6 +3304,8 @@ T 10055 class PrePoMax.Commands.CConvertSolidToShell
 F 10055.0 System.String[] _partNames
 T 10056 class PrePoMax.Commands.CCreateAndImportCompoundPart
 F 10056.0 System.String[] _partNames
+F 10056.1 System.Boolean _extractSubPartsAndGroupBaseParts
+F 10056.2 System.Boolean _mergeShellSubParts
 T 10057 class PrePoMax.Commands.CDefeature
 F 10057.0 #2089 _geometrySelection
 T 10058 class PrePoMax.Commands.CDeleteCadPartFaces
@@ -3313,6 +3384,7 @@ F 10086.1 System.String _elementQualityMetric
 F 10086.2 System.String[] _partNames
 F 10086.3 System.Boolean _largerThan
 F 10086.4 System.Double _limit
+F 10086.5 #2155 _elementShapes
 T 10087 class PrePoMax.Commands.CRenumberElements
 F 10087.0 System.Int32 _startElementId
 T 10088 class PrePoMax.Commands.CHideModelParts
@@ -3859,6 +3931,7 @@ E 10298.2048 member Loads
 E 10298.4096 member DefinedFields
 E 10298.8192 member MeshTypes
 E 10298.16384 member ElementQuality
+E 10298.32768 member EdgeConnectivity
 E 10298.1073741824 member CompositeSections
 T 10299 enum PrePoMax.ShowItemIdsEnum
 E 10299.0 member None
@@ -4043,6 +4116,7 @@ F 10348.9 System.Int32 _numberOfElements
 F 10348.10 System.Int32 _numberOfHighlightedElements
 F 10348.14 System.Boolean _highlightElements
 F 10348.15 System.Boolean _colorElements
+F 10348.16 #2155 _elementShapes
 T 10349 class PrePoMax.Forms.MirrorParameters
 F 10349.0 DynamicTypeDescriptor.DynamicCustomTypeDescriptor _dctd
 F 10349.1 #10523 _mirrorPointSelectionMethod
@@ -4454,7 +4528,6 @@ E 10480.2 member Optimal
 T 10481 class PrePoMax.Settings.ViewGeneralSettings
 F 10481.0 #10529 _generalSettings
 F 10481.1 DynamicTypeDescriptor.DynamicCustomTypeDescriptor _dctd
-F 10481.2 System.Boolean _splitPeriodicFaces
 T 10482 class PrePoMax.Settings.ViewGraphicsSettings
 F 10482.0 #10531 _graphicsSettings
 F 10482.1 DynamicTypeDescriptor.DynamicCustomTypeDescriptor _dctd
@@ -4473,17 +4546,12 @@ E 10483.10 member BlackBody
 E 10483.11 member Inferno
 E 10483.12 member Kindlmann
 E 10483.13 member Grayscale
-T 10484 class PrePoMax.Settings.ViewLegendSettings
-F 10484.0 #10533 _legendSettings
-F 10484.1 DynamicTypeDescriptor.DynamicCustomTypeDescriptor _dctd
 T 10485 class PrePoMax.Settings.ViewMeshingSettings
 F 10485.0 #10534 _meshingSettings
+F 10485.1 System.Boolean _splitPeriodicFaces
 T 10486 class PrePoMax.Settings.ViewNavigationSettings
 F 10486.0 #10537 _navigationSettings
 F 10486.1 DynamicTypeDescriptor.DynamicCustomTypeDescriptor _dctd
-T 10487 class PrePoMax.Settings.ViewNumberFormatSettings
-F 10487.0 #10539 _numberFormatSettings
-F 10487.1 DynamicTypeDescriptor.DynamicCustomTypeDescriptor _dctd
 T 10488 class PrePoMax.Settings.ViewPostSettings
 F 10488.0 #10540 _postSettings
 F 10488.1 DynamicTypeDescriptor.DynamicCustomTypeDescriptor _dctd
@@ -4493,9 +4561,6 @@ F 10489.1 DynamicTypeDescriptor.DynamicCustomTypeDescriptor _dctd
 T 10490 class PrePoMax.Settings.ViewSolverSettings
 F 10490.0 #10543 _solverSettings
 F 10490.1 DynamicTypeDescriptor.DynamicCustomTypeDescriptor _dctd
-T 10491 class PrePoMax.Settings.ViewStatusBlockSettings
-F 10491.0 #10544 _statusBlockSettings
-F 10491.1 DynamicTypeDescriptor.DynamicCustomTypeDescriptor _dctd
 T 10492 class PrePoMax.Settings.ViewUnitSystemlSettings
 F 10492.0 #10545 _unitSystemSettings
 F 10492.1 DynamicTypeDescriptor.DynamicCustomTypeDescriptor _dctd
@@ -4667,6 +4732,17 @@ F 10527.7 System.Drawing.Color _revolveMeshColor
 F 10527.8 System.Drawing.Color _tetrahedralMeshColor
 F 10527.9 System.Drawing.Color _freeMeshColor
 F 10527.10 System.Drawing.Color _otherMeshColor
+F 10527.11 System.Drawing.Color _primaryHighlightColor
+F 10527.12 System.Drawing.Color _secondaryHighlightColor
+F 10527.13 System.Drawing.Color _mouseHighlightColor
+F 10527.14 System.Drawing.Color _splitToolSymbolColor
+F 10527.15 System.Drawing.Color _constraintSymbolColor
+F 10527.16 System.Drawing.Color _initialConditionSymbolColor
+F 10527.17 System.Drawing.Color _boundaryConditionSymbolColor
+F 10527.18 System.Drawing.Color _loadSymbolColor
+F 10527.19 System.Drawing.Color _definedFieldSymbolColor
+F 10527.20 System.Drawing.Color _undeformedWireModelColor
+F 10527.21 System.Drawing.Color _undeformedSolidModelColor
 T 10528 enum PrePoMax.RunPostProcessingEnum
 E 10528.0 member Yes
 E 10528.1 member No
@@ -4677,8 +4753,6 @@ F 10529.1 System.String _lastFileName
 F 10529.2 System.Boolean _saveResultsInPmx
 F 10529.3 System.IO.Compression.CompressionLevel _compressionLevel
 F 10529.4 #1033 _unitSystemType
-F 10529.5 System.Int32 _numOfSplitFaces
-F 10529.6 System.Double _edgeAngle
 F 10529.7 #10528 _runHistoryPostprocessing
 F 10529.8 System.Boolean _showAllProperties
 F 10529.9 System.Collections.Generic.LinkedList`1<System.String> _recentFiles
@@ -4687,6 +4761,11 @@ F 10529.11 System.Windows.Forms.FormWindowState _formWindowState
 F 10529.12 System.Drawing.Size _formSize
 F 10529.13 System.Double _formRelativeXLocation
 F 10529.14 System.Double _formRelativeYLocation
+F 10529.15 #10538 _numberFormat
+F 10529.16 System.Int32 _numberOfSignificantDigits
+F 10529.17 #10555 _dateFormat
+F 10529.18 System.String _customDateFormat
+F 10529.19 #10556 _timeFormat
 T 10530 enum PrePoMax.BackgroundType
 E 10530.0 member White
 E 10530.1 member Solid
@@ -4695,33 +4774,25 @@ T 10531 class PrePoMax.GraphicsSettings
 F 10531.0 #10530 _backgroundType
 F 10531.1 System.Drawing.Color _topColor
 F 10531.2 System.Drawing.Color _bottomColor
-F 10531.3 System.Boolean _coorSysVisibility
-F 10531.4 System.Boolean _scaleWidgetVisibility
-F 10531.5 System.Boolean _widgetHighlightEnabled
 F 10531.6 System.Double _ambientComponent
 F 10531.7 System.Double _diffuseComponent
 F 10531.8 System.Boolean _pointSmoothing
 F 10531.9 System.Boolean _lineSmoothing
-F 10531.10 System.Boolean _linearDeflectionRelative
-F 10531.11 System.Double _linearDeflection
-F 10531.12 System.Double _angularDeflectionDeg
-F 10531.13 System.Boolean _activizView
 F 10531.14 System.Boolean _ambientOcclusion
 F 10531.15 System.Double _ambientOcclusionRadius
 F 10531.16 System.Int32 _ambientOcclusionKernelSize
-F 10531.17 System.Int32 _textFontSize
-F 10531.18 System.String _textFontFamily
 T 10532 enum PrePoMax.AnnotationBackgroundType
 E 10532.0 member None
 E 10532.1 member White
-T 10533 class PrePoMax.LegendSettings
-F 10533.0 #6107 _colorSpectrum
-F 10533.1 #10532 _backgroundType
-F 10533.2 System.Boolean _drawBorder
 T 10534 class PrePoMax.MeshingSettings
 F 10534.0 #2092 _meshingParameters
 F 10534.1 System.Int32 _parallelMeshingThreads
 F 10534.2 System.Int32 _mesherTimeLimit
+F 10534.3 System.Boolean _linearDeflectionRelative
+F 10534.4 System.Double _linearDeflection
+F 10534.5 System.Double _angularDeflectionDeg
+F 10534.6 System.Double _edgeAngle
+F 10534.7 System.Int32 _numOfSplitFaces
 T 10535 enum PrePoMax.TrackpadGesturesEnum
 E 10535.0 member Off
 E 10535.1 member Automatic
@@ -4742,13 +4813,8 @@ F 10537.8 System.Boolean _smoothZoom
 T 10538 enum PrePoMax.NumberFormatType
 E 10538.0 member Scientific
 E 10538.1 member General
-T 10539 class PrePoMax.NumberFormatSettings
-F 10539.0 #10538 _numberFormat
-F 10539.1 System.Int32 _numberOfSignificantDigits
 T 10540 class PrePoMax.PostSettings
 F 10540.0 #5007 _undeformedModelType
-F 10540.1 System.Drawing.Color _undeformedWireModelColor
-F 10540.2 System.Drawing.Color _undeformedSolidModelColor
 F 10540.3 System.Double _vectorPlotScaleFactor
 F 10540.4 System.Double _vectorPlotLengthScaleFactor
 F 10540.5 System.Int32 _vectorPlotDensity
@@ -4756,25 +4822,15 @@ F 10540.6 System.Boolean _showMinValueLocation
 F 10540.7 System.Boolean _showMaxValueLocation
 F 10540.8 System.Int32 _maxHistoryEntriesToShow
 F 10540.9 System.Int32 _maxCurvesPerPlot
+F 10540.10 #6107 _colorSpectrum
 T 10541 class PrePoMax.PreSettings
 F 10541.0 CaeGlobals.GeometrySelectModeEnum _geometrySelectMode
-F 10541.1 System.Drawing.Color _primaryHighlightColor
-F 10541.2 System.Drawing.Color _secondaryHighlightColor
-F 10541.3 System.Drawing.Color _mouseHighlightColor
-F 10541.4 System.Drawing.Color _constraintSymbolColor
-F 10541.5 System.Drawing.Color _initialConditionSymbolColor
-F 10541.6 System.Drawing.Color _boundaryConditionSymbolColor
-F 10541.7 System.Drawing.Color _loadSymbolColor
-F 10541.8 System.Drawing.Color _definedFieldSymbolColor
-F 10541.9 System.Drawing.Color _splitToolSymbolColor
 F 10541.10 System.Int32 _symbolSize
 F 10541.11 System.Int32 _nodeSymbolSize
 F 10541.12 System.Boolean _drawSymbolEdges
-F 10541.13 #10532 _colorBarBackgroundType
-F 10541.14 System.Boolean _colorBarDrawBorder
+F 10541.16 System.Boolean _glowSmallSelectedItems
 T 10542 class PrePoMax.SettingsContainer
 F 10542.0 #10529 _general
-F 10542.1 #10539 _numberFormat
 F 10542.2 #10531 _graphics
 F 10542.3 #10537 _navigation
 F 10542.4 #10527 _color
@@ -4783,9 +4839,8 @@ F 10542.6 #10534 _meshing
 F 10542.7 #10541 _pre
 F 10542.8 #10543 _solver
 F 10542.9 #10540 _post
-F 10542.10 #10533 _legend
-F 10542.11 #10544 _statusBlock
 F 10542.12 #10525 _automation
+F 10542.13 #10557 _widgets
 T 10543 class PrePoMax.SolverSettings
 F 10543.0 System.String _workDirectory
 F 10543.1 System.Boolean _usePmxFolderAsWorkDirectory
@@ -4800,10 +4855,6 @@ F 10543.9 System.String _femasterExe
 F 10543.900 System.String _codeAsterDocker
 F 10543.901 System.String _codeAsterContext
 F 10543.902 System.String _codeAsterImage
-T 10544 class PrePoMax.StatusBlockSettings
-F 10544.0 System.Boolean _visible
-F 10544.1 #10532 _backgroundType
-F 10544.2 System.Boolean _drawBorder
 T 10545 class PrePoMax.UnitSystemSettings
 F 10545.0 #1033 _modelUnitSystemType
 F 10545.1 #1033 _resultsUnitSystemType
@@ -4815,6 +4866,73 @@ T 10548 class PrePoMax.Commands.CChangeElementOrder
 F 10548.0 System.String[] _partNames
 F 10548.1 System.Boolean _secondOrder
 F 10548.2 System.Boolean _projectToGeometry
+T 10549 class PrePoMax.Commands.CSetMaterials
+F 10549.0 System.String[] _oldMaterialNames
+F 10549.1 #3180[] _materials
+F 10549.2 #1011<System.Int32[],#3061> _userKeywords
+F 10549.3 System.Collections.Generic.List`1<#3059> _keywordOverrides
+F 10549.4 System.Boolean[] _retainedMaterials
+T 10550 class PrePoMax.ViewHyperelastic
+F 10550.0 System.Collections.Generic.List`1<#10551> _points
+F 10550.1 #3290 _model
+F 10550.2 System.Int32 _order
+F 10550.3 System.Boolean _temperatureDependent
+T 10551 class PrePoMax.HyperelasticDataPoint
+F 10551.0 #1019 _c10
+F 10551.1 #1019 _c01
+F 10551.2 #1019 _c20
+F 10551.3 #1019 _c11
+F 10551.4 #1019 _c02
+F 10551.5 #1019 _c30
+F 10551.6 #1019 _c21
+F 10551.7 #1019 _c12
+F 10551.8 #1019 _c03
+F 10551.9 #1019 _mu
+F 10551.10 #1019 _lambdaM
+F 10551.11 #1019 _mu1
+F 10551.12 #1019 _alpha1
+F 10551.13 #1019 _mu2
+F 10551.14 #1019 _alpha2
+F 10551.15 #1019 _mu3
+F 10551.16 #1019 _alpha3
+F 10551.17 #1019 _d1
+F 10551.18 #1019 _d2
+F 10551.19 #1019 _d3
+T 10552 class PrePoMax.Commands.CMoveShellFacesToSubPart
+F 10552.0 #2089 _geometrySelection
+F 10552.1 System.String _subPartName
+T 10553 class PrePoMax.Commands.CRenameShellSubPart
+F 10553.0 System.String _partName
+F 10553.1 System.String _oldSubPartName
+F 10553.2 System.String _newSubPartName
+T 10554 class PrePoMax.Commands.CExtractSubPartsToParts
+F 10554.0 System.String[] _subPartNames
+T 10555 enum PrePoMax.DateFormatEnum
+E 10555.0 member System
+E 10555.1 member Iso
+E 10555.2 member DayMonthYear
+E 10555.3 member MonthDayYear
+E 10555.4 member Custom
+T 10556 enum PrePoMax.TimeFormatEnum
+E 10556.0 member Hours24
+E 10556.1 member Hours12
+E 10556.2 member System
+T 10557 class PrePoMax.WidgetSettings
+F 10557.0 System.Boolean _coorSysVisibility
+F 10557.1 System.Boolean _scaleWidgetVisibility
+F 10557.2 System.Boolean _widgetHighlightEnabled
+F 10557.3 System.String _textFontFamily
+F 10557.4 System.Int32 _textFontSize
+F 10557.5 System.Boolean _statusBlockVisibility
+F 10557.6 #10532 _statusBlockBackgroundType
+F 10557.7 System.Boolean _statusBlockDrawBorder
+F 10557.8 #10532 _legendBackgroundType
+F 10557.9 System.Boolean _legendDrawBorder
+F 10557.10 #10532 _colorBarBackgroundType
+F 10557.11 System.Boolean _colorBarDrawBorder
+T 10558 class PrePoMax.Settings.ViewWidgetSettings
+F 10558.0 #10557 _widgetSettings
+F 10558.1 DynamicTypeDescriptor.DynamicCustomTypeDescriptor _dctd
 T 50000 class CaeMesh.FeElementSetFromBox
 F 50000.0 System.String _partName
 F 50000.1 CaeMesh.FeElementSetFromBox+BoxSelectionMode _mode
@@ -4976,12 +5094,6 @@ F 50023.2 System.Double[] _pointA
 F 50023.3 System.Double[] _pointB
 F 50023.4 System.Int32 _rotationAxis
 F 50023.5 System.Double _rotationAngle
-T 50024 class FileInOut.Output.Calculix.CalHyperelastic
-F 50024.0 #50032 _hyperelastic
-T 50025 class FileInOut.Output.Calculix.CalHyperelasticNeoHooke
-F 50025.0 #50033 _neoHooke
-T 50026 class FileInOut.Output.Calculix.CalHyperelasticOgden
-F 50026.0 #50034 _ogden
 T 50027 class FileInOut.Output.Calculix.CalHyperfoam
 F 50027.0 #50035 _hyperfoam
 T 50028 class FileInOut.Output.Calculix.CalCompositeSolidSection
@@ -4999,7 +5111,7 @@ F 50030.1 System.String MaterialName
 F 50030.2 System.String OrientationName
 T 50031 class FileInOut.Output.Calculix.CalLineSearchParameter
 F 50031.0 #50037 _parameter
-T 50032 class CaeModel.Hyperelastic
+T 50032 class CaeModel.HyperelasticMooneyRivlin
 F 50032.0 #1019 _c10
 F 50032.1 #1019 _c01
 F 50032.2 #1019 _d1
@@ -5132,12 +5244,6 @@ T 50059 class PrePoMax.Commands.CAddBladeAerodynamicLoad
 F 50059.0 System.String _stepName
 F 50059.1 #50041[] _sections
 T 50060 class PrePoMax.Commands.CRemoveOrphanElements
-T 50061 class PrePoMax.ViewHyperelastic
-F 50061.0 #50032 _hyperelastic
-T 50062 class PrePoMax.ViewHyperelasticNeoHooke
-F 50062.0 #50033 _neoHooke
-T 50063 class PrePoMax.ViewHyperelasticOgden
-F 50063.0 #50034 _ogden
 T 50064 class PrePoMax.ViewHyperfoam
 F 50064.0 #50035 _hyperfoam
 T 50065 class PrePoMax.Forms.ViewCompositeLayup
@@ -5152,6 +5258,56 @@ F 50068.0 #50039 _load
 T 50069 class UserControls.PanelItemImage
 F 50069.0 System.Drawing.Image _image
 F 50069.1 System.Int32 _maxWidth
+T 50070 class CaeModel.LegacyHyperelastic
+R F 10481.2 System.Boolean _splitPeriodicFaces
+R T 10484 class PrePoMax.Settings.ViewLegendSettings
+R F 10484.0 #10533 _legendSettings
+R F 10484.1 DynamicTypeDescriptor.DynamicCustomTypeDescriptor _dctd
+R T 10487 class PrePoMax.Settings.ViewNumberFormatSettings
+R F 10487.0 #10539 _numberFormatSettings
+R F 10487.1 DynamicTypeDescriptor.DynamicCustomTypeDescriptor _dctd
+R T 10491 class PrePoMax.Settings.ViewStatusBlockSettings
+R F 10491.0 #10544 _statusBlockSettings
+R F 10491.1 DynamicTypeDescriptor.DynamicCustomTypeDescriptor _dctd
+R F 10529.5 System.Int32 _numOfSplitFaces
+R F 10529.6 System.Double _edgeAngle
+R F 10531.3 System.Boolean _coorSysVisibility
+R F 10531.4 System.Boolean _scaleWidgetVisibility
+R F 10531.5 System.Boolean _widgetHighlightEnabled
+R F 10531.10 System.Boolean _linearDeflectionRelative
+R F 10531.11 System.Double _linearDeflection
+R F 10531.12 System.Double _angularDeflectionDeg
+R F 10531.13 System.Boolean _activizView
+R F 10531.17 System.Int32 _textFontSize
+R F 10531.18 System.String _textFontFamily
+R T 10533 class PrePoMax.LegendSettings
+R F 10533.0 #6107 _colorSpectrum
+R F 10533.1 #10532 _backgroundType
+R F 10533.2 System.Boolean _drawBorder
+R T 10539 class PrePoMax.NumberFormatSettings
+R F 10539.0 #10538 _numberFormat
+R F 10539.1 System.Int32 _numberOfSignificantDigits
+R F 10540.1 System.Drawing.Color _undeformedWireModelColor
+R F 10540.2 System.Drawing.Color _undeformedSolidModelColor
+R F 10541.1 System.Drawing.Color _primaryHighlightColor
+R F 10541.2 System.Drawing.Color _secondaryHighlightColor
+R F 10541.3 System.Drawing.Color _mouseHighlightColor
+R F 10541.4 System.Drawing.Color _constraintSymbolColor
+R F 10541.5 System.Drawing.Color _initialConditionSymbolColor
+R F 10541.6 System.Drawing.Color _boundaryConditionSymbolColor
+R F 10541.7 System.Drawing.Color _loadSymbolColor
+R F 10541.8 System.Drawing.Color _definedFieldSymbolColor
+R F 10541.9 System.Drawing.Color _splitToolSymbolColor
+R F 10541.13 #10532 _colorBarBackgroundType
+R F 10541.14 System.Boolean _colorBarDrawBorder
+R F 10541.15 System.Int32 _defaultColorsRevision
+R F 10542.1 #10539 _numberFormat
+R F 10542.10 #10533 _legend
+R F 10542.11 #10544 _statusBlock
+R T 10544 class PrePoMax.StatusBlockSettings
+R F 10544.0 System.Boolean _visible
+R F 10544.1 #10532 _backgroundType
+R F 10544.2 System.Boolean _drawBorder
 R F 10348.13 System.Boolean _colorElements
 R F 10348.11 System.Int32 _numberOfFailures
 R F 10348.12 System.Double _warningLimit
@@ -5180,3 +5336,15 @@ R T 5034 class CaeResults.CloudPointReader
 R T 10303 class PrePoMax.AdvisorCreator
 R F 2086.3 System.Collections.Generic.Dictionary`2<System.String,System.Collections.Generic.List`1<#2087>> _entities
 R F 2086.4 System.Collections.Generic.Dictionary`2<System.String,System.Collections.Generic.Dictionary`2<System.Int32,#2087>> _kindIdEntity
+R T 50024 class FileInOut.Output.Calculix.CalHyperelastic
+R F 50024.0 #50032 _hyperelastic
+R T 50025 class FileInOut.Output.Calculix.CalHyperelasticNeoHooke
+R F 50025.0 #50033 _neoHooke
+R T 50026 class FileInOut.Output.Calculix.CalHyperelasticOgden
+R F 50026.0 #50034 _ogden
+R T 50061 class PrePoMax.ViewHyperelastic
+R F 50061.0 #50032 _hyperelastic
+R T 50062 class PrePoMax.ViewHyperelasticNeoHooke
+R F 50062.0 #50033 _neoHooke
+R T 50063 class PrePoMax.ViewHyperelasticOgden
+R F 50063.0 #50034 _ogden

@@ -32,6 +32,7 @@ namespace CaeMesh
         // Variables                                                                                                                
         private string _signature;
         private Dictionary<string, Dictionary<int, string[]>> _subPartNamesBySharedEdgeId;
+        private Dictionary<string, Dictionary<int, int[]>> _subPartEdgeIdsBySharedEdgeId;
 
 
         // Properties                                                                                                               
@@ -44,6 +45,7 @@ namespace CaeMesh
         {
             _signature = signature;
             _subPartNamesBySharedEdgeId = new Dictionary<string, Dictionary<int, string[]>>();
+            _subPartEdgeIdsBySharedEdgeId = new Dictionary<string, Dictionary<int, int[]>>();
             //
             Build(compoundPart, mesh);
         }
@@ -93,6 +95,17 @@ namespace CaeMesh
             //
             return edgeCellIds;
         }
+        /// <summary>
+        /// The sub parts that hold each shared edge of the given sub part, by the id the edge has in it: their names
+        /// and the id the edge has in each of them, the given sub part among them.
+        /// </summary>
+        public bool GetSubPartsOfSharedEdges(string subPartName, out Dictionary<int, string[]> subPartNamesByEdgeId,
+                                             out Dictionary<int, int[]> subPartEdgeIdsByEdgeId)
+        {
+            subPartEdgeIdsByEdgeId = null;
+            return _subPartNamesBySharedEdgeId.TryGetValue(subPartName, out subPartNamesByEdgeId) &&
+                   _subPartEdgeIdsBySharedEdgeId.TryGetValue(subPartName, out subPartEdgeIdsByEdgeId);
+        }
         private void Build(CompoundGeometryPart compoundPart, FeMesh mesh)
         {
             double tolerance = GetTolerance(compoundPart, mesh);
@@ -103,6 +116,7 @@ namespace CaeMesh
             List<string> subPartNames;
             Dictionary<int, string> edgeKeysByEdgeId;
             Dictionary<string, List<string>> subPartNamesByEdgeKey = new Dictionary<string, List<string>>();
+            Dictionary<string, List<int>> edgeIdsByEdgeKey = new Dictionary<string, List<int>>();
             Dictionary<string, Dictionary<int, string>> edgeKeysBySubPartName =
                 new Dictionary<string, Dictionary<int, string>>();
             //
@@ -123,21 +137,39 @@ namespace CaeMesh
                     //
                     edgeKeysByEdgeId.Add(edgeId, edgeKey);
                     //
-                    if (subPartNamesByEdgeKey.TryGetValue(edgeKey, out subPartNames)) subPartNames.Add(subPartName);
-                    else subPartNamesByEdgeKey.Add(edgeKey, new List<string>() { subPartName });
+                    if (subPartNamesByEdgeKey.TryGetValue(edgeKey, out subPartNames))
+                    {
+                        subPartNames.Add(subPartName);
+                        edgeIdsByEdgeKey[edgeKey].Add(edgeId);
+                    }
+                    else
+                    {
+                        subPartNamesByEdgeKey.Add(edgeKey, new List<string>() { subPartName });
+                        edgeIdsByEdgeKey.Add(edgeKey, new List<int>() { edgeId });
+                    }
                 }
             }
             //
             Dictionary<int, string[]> sharedEdgeIds;
+            Dictionary<int, int[]> sharedEdgeSubPartEdgeIds;
             foreach (var subPartEntry in edgeKeysBySubPartName)
             {
                 sharedEdgeIds = new Dictionary<int, string[]>();
+                sharedEdgeSubPartEdgeIds = new Dictionary<int, int[]>();
                 foreach (var edgeEntry in subPartEntry.Value)
                 {
                     subPartNames = subPartNamesByEdgeKey[edgeEntry.Value];
-                    if (subPartNames.Count > 1) sharedEdgeIds.Add(edgeEntry.Key, subPartNames.ToArray());
+                    if (subPartNames.Count > 1)
+                    {
+                        sharedEdgeIds.Add(edgeEntry.Key, subPartNames.ToArray());
+                        sharedEdgeSubPartEdgeIds.Add(edgeEntry.Key, edgeIdsByEdgeKey[edgeEntry.Value].ToArray());
+                    }
                 }
-                if (sharedEdgeIds.Count > 0) _subPartNamesBySharedEdgeId.Add(subPartEntry.Key, sharedEdgeIds);
+                if (sharedEdgeIds.Count > 0)
+                {
+                    _subPartNamesBySharedEdgeId.Add(subPartEntry.Key, sharedEdgeIds);
+                    _subPartEdgeIdsBySharedEdgeId.Add(subPartEntry.Key, sharedEdgeSubPartEdgeIds);
+                }
             }
         }
         private static string GetOwnerSubPartName(string[] subPartNames, FeMesh mesh)

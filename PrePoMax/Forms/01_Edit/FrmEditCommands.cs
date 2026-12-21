@@ -141,7 +141,7 @@ namespace PrePoMax.Forms
                         UpdatePythonScript();
                         PythonJournalReport report =
                             PythonJournalExporter.Export(commands, saveFileDialog.FileName, _controller.OpenedFileName,
-                                                         _controller.Settings.General.NumOfSplitFaces,
+                                                         _controller.Settings.Meshing.NumOfSplitFaces,
                                                          _controller.Settings.GetWorkDirectory());
                         if (report.RefusedCommandCount > 0)
                             MessageBoxes.ShowWarning(report.GetSummary() + Environment.NewLine +
@@ -448,7 +448,7 @@ namespace PrePoMax.Forms
             //
             dgvCommands.Columns["Id"].Width = 40;
             dgvCommands.Columns["Id"].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
-            dgvCommands.Columns["DateTime"].Width = 110;
+            dgvCommands.Columns["DateTime"].Width = 130;
             dgvCommands.Columns["Name"].Width = 170;
             dgvCommands.Columns["Type"].Width = 100;
             dgvCommands.Columns["Data"].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
@@ -528,7 +528,7 @@ namespace PrePoMax.Forms
             string text = PythonJournalExporter.GetText(GetPythonScriptCommands(), PythonScriptName,
                                                         _controller.OpenedFileName,
                                                         out report, out commandFirstLines,
-                                                        _controller.Settings.General.NumOfSplitFaces,
+                                                        _controller.Settings.Meshing.NumOfSplitFaces,
                                                         _controller.Settings.GetWorkDirectory());
             //
             _pythonCommandFirstLines = commandFirstLines;

@@ -122,6 +122,8 @@
     <Compile Include="$(RepoRoot)UserControls\SidePanel\AdvisorPanel.Designer.cs" />
     <Compile Include="$(RepoRoot)UserControls\ViewportTextEditor.cs" />
     <Compile Include="$(RepoRoot)UserControls\ViewportTextEditor.Designer.cs" />
+    <Compile Include="$(RepoRoot)UserControls\DiagramView\FrmHyperelasticPlot.Designer.cs" />
+    <Compile Include="$(RepoRoot)UserControls\DiagramView\FrmHyperelasticPlot.cs" />
     <Compile Include="Mac\**\*.cs" />
     <EmbeddedResource Include="$(RepoRoot)UserControls\AnalysisProgressView.resx" LogicalName="UserControls.AnalysisProgressView.resources" />
     <EmbeddedResource Include="$(RepoRoot)UserControls\AutocompleteMenu\AutocompleteMenu.resx" LogicalName="AutocompleteMenuNS.AutocompleteMenu.resources" />

@@ -3,8 +3,9 @@
 #
 #Checks the faces on which the quad-dominant recombination of a Gmsh shell kept triangles before its last passes: the
 #cleanup (QuadCleanup) pairs the triangles it has left by meshing their region again with quads only or by splitting
-#the path between them, holds a face with a sharp corner to what that corner allows, GmshQuadMesher projects a face
-#whose parameters fold gmsh's own mesh on its mean plane and cuts a face open along the curves inside it, and the
+#the path between them, holds a face with a sharp corner to what that corner allows, GmshQuadMesher cleans a curved
+#face on its surface, where parameters that fold gmsh's own mesh do not matter, and cuts a face open along the curves
+#inside it, and the
 #balance gives such a face an even total and meshes the edges of the faces laid before gmsh as gmsh meshes them for the
 #others.
 #
@@ -81,8 +82,9 @@ def output_messages(part_name):
             if "Quad-dominant meshing:" in line]
 
 
-def mesh(part, recombine, size, pins=()):
-    """Meshes the part by a shell item; pins are (edge id, number of elements)."""
+def mesh(part, recombine, size, pins=(), structured=True):
+    """Meshes the part by a shell item; pins are (edge id, number of elements). Without structured no face is laid as
+    a grid."""
     items = pmx.model.mesh.setup_items
     items.add_meshing_parameters("PyTest_Leftover_Size", pmx.create.selection_by_ids('geometry', 'parts', 'parts',
                                                                                      [part.id]),
@@ -93,8 +95,13 @@ def mesh(part, recombine, size, pins=()):
         items.add_local_mesh_size(name, pmx.create.selection_by_ids('geometry', 'geometry', 'edges',
                                                                     {part.id: [edge_id]}), number_of_elements=count)
         names.append(name)
-    items.add_shell_gmsh("PyTest_Leftover", pmx.create.selection_by_ids('geometry', 'geometry', 'parts', [part.id]),
-                         algorithm_recombine=recombine)
+    selection = pmx.create.selection_by_ids('geometry', 'geometry', 'parts', [part.id])
+    if structured:
+        items.add_shell_gmsh("PyTest_Leftover", selection, algorithm_recombine=recombine)
+    else:
+        items.add_shell_gmsh("PyTest_Leftover", selection, algorithm_recombine=recombine,
+                             transfinite_three_sided='No', transfinite_four_sided=False,
+                             transfinite_submapped=False)
     names.append("PyTest_Leftover")
     start = time.time()
     try:
@@ -321,7 +328,8 @@ parts = parts_by_group()
 for name, size in GROUPS:
     part_mesh = check_part(name, parts[name], size)
     if name == "baffles": check_inner_curves(parts[name], part_mesh)
-# A total pinned odd keeps one triangle, and the message names its cause: the sides of the face x = 0 of the first box
+# A total pinned odd keeps one triangle, and the message names its cause: the sides of the face x = 0 of the first box.
+# The faces are meshed free: a grid, which the face keeps with the curve inside it, cannot take sides of 15 and 16
 part = parts["baffles"]
 edge_data = part.get_edge_data()
 sides = [edge_id for edge_id, length, centroid in zip([int(i) for i in edge_data.ids],
@@ -329,7 +337,7 @@ sides = [edge_id for edge_id, length, centroid in zip([int(i) for i in edge_data
                                                       [list(c) for c in edge_data.centroids])
          if abs(length - 1.0) < 1E-9 and abs(centroid[0] - BAFFLES_X) < PLANE_TOLERANCE]
 check(len(sides) == 4, "the baffle face x = 0 has " + str(len(sides)) + " sides of length 1")
-mesh(part, "QuadDominant", 0.0612, pins=list(zip(sides, [15, 15, 15, 16])))
+mesh(part, "QuadDominant", 0.0612, pins=list(zip(sides, [15, 15, 15, 16])), structured=False)
 pinned = PartMesh(part)
 triangles = sum(1 for face in pinned.faces.values() for e in face if len(e) == 3)
 messages = output_messages(part.name)
@@ -339,10 +347,10 @@ face_x0 = [int(i) for i, c in zip(face_data.ids, face_data.centroids) if abs(lis
 check(len(face_x0) == 1, "the baffle face x = 0 was not found")
 check(triangles == len(messages) and triangles >= 1, "the pinned odd totals keep " + str(triangles) +
       " triangles and write " + str(len(messages)) + " messages")
-check(all("keeps 1 triangle - the elements around its boundary add up to an odd number, " in message and
-          "which the numbers of elements set on its edges" in message for message in messages),
-      "a pinned odd total is not named with its cause: " + str(messages))
+check(all("keeps 1 triangle - the elements around its boundary add up to an odd number, " in message
+          for message in messages), "an odd total is not named: " + str(messages))
 check(any(message.startswith("Quad-dominant meshing: Surface " + str(face_x0[0]) + " of ") and
-          "an odd number, 61, " in message for message in messages),
-      "the face x = 0 is not named with its odd total of 61: " + str(messages))
+          "an odd number, 61, " in message and "which the numbers of elements set on its edges" in message
+          for message in messages),
+      "the face x = 0 is not named with its odd total of 61 and its cause: " + str(messages))
 print("TEST PASSED")

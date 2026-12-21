@@ -14,7 +14,7 @@ extern "C" {
 #endif
 
 /* Raised whenever this area changes incompatibly */
-#define VTKN_SELECTION_API_VERSION 5
+#define VTKN_SELECTION_API_VERSION 6
 
 /* A point pick. hit is 0 when nothing was picked; the point is then not set. cell_id is the element id of the
    surface cell the point lies on */
@@ -47,6 +47,12 @@ VTKN_API vtkn_status VTKN_CALL vtkn_view_set_section_view_pick_mode(vtkn_view vi
 VTKN_API vtkn_status VTKN_CALL vtkn_view_pick_area(vtkn_view view, int32_t x1, int32_t y1, int32_t x2, int32_t y2,
                                                     double* planes36, char* part_names, int32_t capacity,
                                                     int32_t* required);
+/* A symbol pick: the name of the shown actor of the overlay layer, or of the shown symbol of the base layer that no
+   part hides, under the display position, else of one within selection_distance pixels of it; an overlay actor
+   before a base symbol. symbol_name follows the buffer convention and is empty when nothing was picked; the pick is
+   made again when the buffer was too small */
+VTKN_API vtkn_status VTKN_CALL vtkn_view_pick_symbol(vtkn_view view, int32_t x, int32_t y, int32_t selection_distance,
+                                                      char* symbol_name, int32_t capacity, int32_t* required);
 
 /* The surface cell closest to a point: the point moved onto it, the element id, and the PrePoMax node ids and the
    coordinates of the cell's nodes (a triangle of the surface, a line or a vertex). node_count is 0 when no part

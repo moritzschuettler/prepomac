@@ -81,6 +81,15 @@ namespace APIs.Python.Model
                 //
                 return GetStoredMassSectionName(region, model);
             }
+            // A whole model region names nothing; the solver input resolves it to the parts and the mass sections
+            if (region.RegionType == RegionTypeEnum.WholeModel)
+            {
+                if (!(item is GravityLoad) && !(item is CentrifLoad) && !(item is BodyForce))
+                    throw new PythonAPIException("A WholeModel region can only be used by a gravity load, by a " +
+                                                 "centrifugal load or by a body force.");
+                //
+                return "";
+            }
             //
             ValidateRegionType(region.RegionType, argumentName, targets, item);
             //

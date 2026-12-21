@@ -204,7 +204,7 @@ namespace PrePoMax.Forms
                     ReferencePoint = new FeReferencePoint(GetReferencePointName(), 0, 0);
                 else  ReferencePoint = new FeReferencePoint(GetReferencePointName(), 0, 0, 0);
                 //
-                ReferencePoint.Color = _controller.Settings.Pre.ConstraintSymbolColor;
+                ReferencePoint.Color = _controller.Settings.Color.ConstraintSymbolColor;
                 //
                 if (_controller.CurrentView == ViewGeometryModelResults.Model)
                     _controller.Model.Mesh.SetFreeReferencePointNodeIds(ReferencePoint);

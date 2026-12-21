@@ -17,7 +17,8 @@
 #    bore and circle is one closed edge with its seam on the +x side, on the turned plate along its long side.
 #    At the element size 5 under the quad-dominant recombination every part but the plate with the bore off its middle
 #    lines writes the mirror line with the planes and the surfaces recorded, and is quadrilaterals only, as many as
-#    recorded, none with a corner sine below 0.3; across every plane each node has a node as its mirror image, to
+#    recorded (the slot, whose outline has no corner, with two rings of quads along it), none with a corner sine below
+#    0.3; across every plane each node has a node as its mirror image, to
 #    1E-6 mm, and each element an element. The tee has one plane and the others two, the turned plate along and
 #    across its long side, and the channel across all its three faces. The three shapes that are not split alike
 #    are mirrored as the same shapes split alike are. The plate with the bore off its middle lines has no plane and
@@ -62,28 +63,28 @@ Z = (0.0, 0.0, 1.0)
 ALONG = (math.cos(math.radians(30.0)), math.sin(math.radians(30.0)), 0.0)
 ACROSS = (-math.sin(math.radians(30.0)), math.cos(math.radians(30.0)), 0.0)
 # The shape, the point all its planes pass through, their normals, its surfaces and its quadrilaterals
-SHAPES = [("plate with bore", (30.0, 20.0, 0.0), [X, Y], 1, 80),
-          ("four bores", (40.0, 25.0, 0.0), [X, Y], 1, 134),
+SHAPES = [("plate with bore", (30.0, 20.0, 0.0), [X, Y], 1, 112),
+          ("four bores", (40.0, 25.0, 0.0), [X, Y], 1, 218),
           ("tee", (30.0, 0.0, 0.0), [X], 1, 60),
-          ("disc", (20.0, 20.0, 0.0), [X, Y], 1, 76),
-          ("slot", (30.0, 15.0, 0.0), [X, Y], 1, 80),
+          ("disc", (20.0, 20.0, 0.0), [X, Y], 1, 104),
+          ("slot", (30.0, 15.0, 0.0), [X, Y], 1, 144),
           ("annulus", (30.0, 30.0, 0.0), [X, Y], 1, 78),
           ("plate with window", (30.0, 20.0, 0.0), [X, Y], 1, 84),
-          ("turned plate", (30.0, 20.0, 0.0), [ALONG, ACROSS], 1, 80),
+          ("turned plate", (30.0, 20.0, 0.0), [ALONG, ACROSS], 1, 112),
           ("plate with bore off", None, [], 1, None),
-          ("channel", (30.0, 20.0, 0.0), [X, Y], 3, 188),
-          ("split plate", (30.0, 20.0, 0.0), [X, Y], 1, 108),
+          ("channel", (30.0, 20.0, 0.0), [X, Y], 3, 208),
+          ("split plate", (30.0, 20.0, 0.0), [X, Y], 1, 128),
           ("turned seam", (30.0, 30.0, 0.0), [X, Y], 1, 78),
           ("split tee", (30.0, 0.0, 0.0), [X], 1, 60)]
 # The solid, the point its planes pass through, their normals, its source and side surfaces and its hexahedra
-SOLIDS = [("plate with bore", (30.0, 20.0, 10.0), [X, Y, Z], 6, 320),
-          ("four bores", (40.0, 25.0, 10.0), [X, Y, Z], 9, 536),
+SOLIDS = [("plate with bore", (30.0, 20.0, 10.0), [X, Y, Z], 6, 448),
+          ("four bores", (40.0, 25.0, 10.0), [X, Y, Z], 9, 1004),
           ("tee", (30.0, 0.0, 10.0), [X, Z], 9, 240),
           ("disc", (20.0, 20.0, 10.0), [X, Y, Z], 2, 304),
-          ("slot", (30.0, 15.0, 10.0), [X, Y, Z], 5, 320),
+          ("slot", (30.0, 15.0, 10.0), [X, Y, Z], 5, 576),
           ("annulus", (30.0, 30.0, 10.0), [X, Y, Z], 3, 312),
           ("plate with window", (30.0, 20.0, 10.0), [X, Y, Z], 9, 420),
-          ("split plate", (30.0, 20.0, 10.0), [X, Y, Z], 7, 432),
+          ("split plate", (30.0, 20.0, 10.0), [X, Y, Z], 7, 512),
           ("turned seam", (30.0, 30.0, 10.0), [X, Y, Z], 3, 312)]
 SWEEP_LINE = re.compile(r"Mirror: the part is symmetric across (\d+) plane/s - the mesh of (\d+) of its (\d+) source "
                         r"and side surfaces is mirrored\.")

@@ -317,7 +317,7 @@ namespace PrePoMax
                 gmshData.GmshSetupItems = new MeshSetupItem[] { edgeMesher };
                 gmshData.Preview = true;
                 if (!part.IsCADPart)
-                    gmshData.StlFeatureAngleDeg = _controller.Settings.General.EdgeAngle;
+                    gmshData.StlFeatureAngleDeg = _controller.Settings.Meshing.EdgeAngle;
                 _controller.Model.Geometry.GetPartTopologyForGmsh(part.Name, ref gmshData);
                 _controller.GetMeshItemSizes(part.Name, ref gmshData, meshSetupItems);
                 gmshData.WriteToFile(gmshDataFileName);
@@ -389,7 +389,7 @@ namespace PrePoMax
                 gmshData.GmshSetupItems = new MeshSetupItem[] { shellGmsh };
                 gmshData.Preview = false;
                 if (!part.IsCADPart)
-                    gmshData.StlFeatureAngleDeg = _controller.Settings.General.EdgeAngle;
+                    gmshData.StlFeatureAngleDeg = _controller.Settings.Meshing.EdgeAngle;
                 _controller.Model.Geometry.GetPartTopologyForGmsh(part.Name, ref gmshData);
                 _controller.GetMeshItemSizes(part.Name, ref gmshData, meshSetupItems);
                 MakeSeamElementCountsEven(part, gmshData, partMeshingParameters);
@@ -495,7 +495,7 @@ namespace PrePoMax
                 gmshData.PartMeshingParameters = partMeshingParameters;
                 gmshData.GmshSetupItems = meshSetupItems;
                 gmshData.Preview = false;
-                gmshData.StlFeatureAngleDeg = _controller.Settings.General.EdgeAngle;
+                gmshData.StlFeatureAngleDeg = _controller.Settings.Meshing.EdgeAngle;
                 _controller.Model.Geometry.GetPartTopologyForGmsh(part.Name, ref gmshData);
                 _controller.GetMeshItemSizes(part.Name, ref gmshData);
                 gmshData.WriteToFile(gmshDataFileName);

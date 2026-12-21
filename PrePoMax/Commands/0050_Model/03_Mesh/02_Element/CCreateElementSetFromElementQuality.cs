@@ -30,11 +30,12 @@ namespace PrePoMax.Commands
         [PmxKey(2)] private string[] _partNames;
         [PmxKey(3)] private bool _largerThan;
         [PmxKey(4)] private double _limit;
+        [PmxKey(5)] private ElementShapeEnum _elementShapes;
 
 
         // Constructor                                                                                                              
         public CCreateElementSetFromElementQuality(string name, string elementQualityMetric, string[] partNames,
-                                                   bool largerThan, double limit)
+                                                   bool largerThan, double limit, ElementShapeEnum elementShapes)
             : base("Create element set from element qualities")
         {
             _setName = name;
@@ -42,23 +43,29 @@ namespace PrePoMax.Commands
             _partNames = partNames;
             _largerThan = largerThan;
             _limit = limit;
+            _elementShapes = elementShapes;
         }
 
 
         // Methods                                                                                                                  
         public override bool Execute(Controller receiver)
         {
-            receiver.CreateElementSetFromElementQuality(_setName, _elementQualityMetric, _partNames, _largerThan, _limit);
+            receiver.CreateElementSetFromElementQuality(_setName, _elementQualityMetric, _partNames, _largerThan, _limit,
+                                                        _elementShapes);
             return true;
         }
         public override void ToPython(PythonJournalWriter writer)
         {
-            writer.Statement(writer.Call("pmx.model.element_sets", "add_from_quality",
-                                         PythonValueFormatter.Text(_setName),
-                                         PythonValueFormatter.Text(_elementQualityMetric),
-                                         PythonValueFormatter.List(_partNames),
-                                         PythonValueFormatter.Format(_largerThan),
-                                         PythonValueFormatter.Number(_limit)));
+            List<string> arguments = new List<string>()
+            {
+                PythonValueFormatter.Text(_setName),
+                PythonValueFormatter.Text(_elementQualityMetric),
+                PythonValueFormatter.List(_partNames),
+                PythonValueFormatter.Format(_largerThan),
+                PythonValueFormatter.Number(_limit)
+            };
+            if (_elementShapes != 0) arguments.Add("element_shapes=" + PythonValueFormatter.Flags(_elementShapes));
+            writer.Statement(writer.Call("pmx.model.element_sets", "add_from_quality", arguments.ToArray()));
             writer.CountEmittedCommand();
         }
         public override string GetCommandString()

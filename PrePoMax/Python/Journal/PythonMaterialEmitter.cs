@@ -38,6 +38,30 @@ namespace PrePoMax.Python.Journal
             PythonModelItemEmitter.EmitState(writer, "pmx.model.materials", material);
             writer.CountEmittedCommand();
         }
+        public static void SetAll(PythonJournalWriter writer, string[] oldNames, Material[] materials, bool[] retained)
+        {
+            const string collection = "pmx.model.materials";
+            writer.RemoveNames(collection, oldNames);
+            List<string> entries = new List<string>();
+            for (int i = 0; i < materials.Length; i++)
+            {
+                Material material = materials[i];
+                string name = PythonValueFormatter.Text(material.Name);
+                if (retained[i]) entries.Add(name);
+                else
+                {
+                    List<string> fields = new List<string>() { "'name': " + name, "'properties': " + GetProperties(material) };
+                    if (!string.IsNullOrEmpty(material.Description))
+                        fields.Add("'description': " + PythonValueFormatter.Text(material.Description));
+                    if (material.TemperatureDependent) fields.Add("'temperature_dependent': True");
+                    if (!material.Active) fields.Add("'active': False");
+                    entries.Add("{" + string.Join(", ", fields) + "}");
+                }
+                writer.RestoreName(collection, material.Name);
+            }
+            writer.Statement(writer.Call(collection, "set_all", "[" + string.Join(", ", entries) + "]"));
+            writer.CountEmittedCommand();
+        }
         private static string GetDescription(Material material, bool replace)
         {
             if (!replace && string.IsNullOrEmpty(material.Description)) return null;
@@ -87,6 +111,13 @@ namespace PrePoMax.Python.Journal
                 return PythonJournalWriter.Join("pmx.create.elastic_lamina",
                                                 Table(Used(lamina.LaminaConstantsTemp, temperatureDependent, true),
                                                       "elastic_lamina"));
+            if (property is Hyperelastic hyperelastic)
+                return PythonJournalWriter.Join("pmx.create.hyperelastic",
+                                                PythonValueFormatter.Text(hyperelastic.Model.ToString()),
+                                                Table(Used(hyperelastic.CoefficientsTemp, temperatureDependent, true),
+                                                      "hyperelastic"),
+                                                Hyperelastic.HasOrder(hyperelastic.Model) ?
+                                                "order=" + hyperelastic.Order : null);
             if (property is Plastic plastic)
                 return PythonJournalWriter.Join("pmx.create.plastic",
                                                 Table(Used(plastic.StressStrainTemp, temperatureDependent, false),

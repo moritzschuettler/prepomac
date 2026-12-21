@@ -98,7 +98,7 @@ namespace PrePoMax.Forms
             //
             if (_viewSurface == null) throw new CaeGlobals.CaeException("No surface was selected.");
             // Check if the name exists
-            CheckName(_surfaceToEditName, Surface.Name, _surfaceNames, "surface");
+            CheckRegionName(_surfaceToEditName, Surface.Name, _surfaceNames, "surface");
             //
             if (Surface.CreatedFrom == FeSurfaceCreatedFrom.Selection && (Surface.FaceIds == null || Surface.FaceIds.Length == 0))
                 throw new CaeException("The surface selection must contain at least one item.");

@@ -391,6 +391,7 @@ namespace UserControls
 		private bool _changeHighlightOnFocusLost = true;
 		private bool _disableMouse = false;
         private bool _ensureSelectedNodeVisible = true;
+        private bool _selectingNodeRange = false;
         private Color _mouseOverColor = Color.FromArgb((int)(SystemColors.Highlight.R + (255 - SystemColors.Highlight.R) * 0.8),
                                                        (int)(SystemColors.Highlight.G + (255 - SystemColors.Highlight.G) * 0.8),
                                                        (int)(SystemColors.Highlight.B + (255 - SystemColors.Highlight.B) * 0.8));
@@ -429,6 +430,9 @@ namespace UserControls
 			get { return _ensureSelectedNodeVisible; }
 			set { _ensureSelectedNodeVisible = value; }
 		}
+        // A range selected by a click or a key ends at the node the user went to, which is the only node the tree
+        // scrolls to; scrolling to every node of the range on the way moves the scroll bar up and down
+        public bool SelectingNodeRange { get { return _selectingNodeRange; } }
 		public bool ChangeHighlightOnFocusLost
 		{
 			get { return _changeHighlightOnFocusLost; }
@@ -1022,7 +1026,7 @@ namespace UserControls
 					blnSelected = true;
 					blnSelectionChanged = true;
                     //
-                    if (_ensureSelectedNodeVisible) tn.EnsureVisible();
+                    if (_ensureSelectedNodeVisible && !_selectingNodeRange) tn.EnsureVisible();
 					//
 					base.OnAfterSelect(new TreeViewEventArgs(tn, tva));
 				}
@@ -1565,6 +1569,22 @@ namespace UserControls
 		/// <param name="tva">TreeViewAction.</param>
 		/// <param name="allowStartEdit">True if node can go to edit mode, false if not.</param>
 		private void ProcessNodeRange(TreeNode startNode, TreeNode endNode, MouseEventArgs e, Keys keys, TreeViewAction tva, bool allowStartEdit)
+		{
+            bool selectingNodeRange = _selectingNodeRange;
+            _selectingNodeRange = true;
+            try
+            {
+                SelectNodeRange(startNode, endNode, e, keys, tva, allowStartEdit);
+            }
+            finally
+            {
+                _selectingNodeRange = selectingNodeRange;
+            }
+            if (_ensureSelectedNodeVisible && !_selectingNodeRange && endNode != null && endNode.TreeView == this &&
+                IsNodeSelected(endNode))
+                endNode.EnsureVisible();
+		}
+		private void SelectNodeRange(TreeNode startNode, TreeNode endNode, MouseEventArgs e, Keys keys, TreeViewAction tva, bool allowStartEdit)
 		{
 			blnSelectionChanged = false; // prepare for OnSelectionsChanged
 

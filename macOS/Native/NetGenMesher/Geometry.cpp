@@ -213,6 +213,29 @@ namespace ngm
             return WriteBrep(SplitClosedFaces(shape, std::stoi(args[2])), args[1]) ? 0 : 1;
         }
 
+        // The faces of a glued body of shells, without the shells they came in: a part that is a shell already and the
+        // faces glued to its edges are one part then, as GetParts joins the free faces that share edges
+        TopoDS_Shape JoinShells(const TopoDS_Shape& shape)
+        {
+            if (TopExp_Explorer(shape, TopAbs_SOLID).More()) return shape;
+            int numOfBodies = 0;
+            for (TopExp_Explorer shell(shape, TopAbs_SHELL); shell.More(); shell.Next()) numOfBodies++;
+            if (numOfBodies == 0) return shape;
+            for (TopExp_Explorer face(shape, TopAbs_FACE, TopAbs_SHELL); face.More(); face.Next()) numOfBodies++;
+            if (numOfBodies < 2) return shape;
+            TopoDS_Compound compound;
+            BRep_Builder builder;
+            builder.MakeCompound(compound);
+            TopTools_IndexedMapOfShape used;
+            for (TopExp_Explorer face(shape, TopAbs_FACE); face.More(); face.Next())
+            {
+                if (used.Contains(face.Current())) continue;
+                used.Add(face.Current());
+                builder.Add(compound, face.Current());
+            }
+            return compound;
+        }
+
         // The parts glued together: touching solids share the faces between them, so the mesh is conformal. Beside
         // the result the origins file names, for every solid of the result, the parts it lies in
         int Compound(const std::vector<std::string>& args)
@@ -244,7 +267,7 @@ namespace ngm
                 for (const TopoDS_Shape& part : parts) b.Add(compound, part);
                 result = compound;
             }
-            else result = builder.Shape();
+            else result = JoinShells(builder.Shape());
             if (!WriteBrep(result, args.back())) return 1;
             // The origins: the solids of the inputs, numbered over all inputs
             std::vector<TopoDS_Shape> sourceSolids;

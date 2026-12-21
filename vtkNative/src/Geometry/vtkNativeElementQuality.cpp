@@ -154,16 +154,6 @@ namespace
         return found ? result : NotDefined;
     }
 
-    // Verdict numbers a wedge as Exodus does, with the triangles wound the other way than in VTK, so an ideal VTK
-    // wedge would measure -1
-    double GetWedgeScaledJacobian(const Point* corners)
-    {
-        const int exodusOrder[6] = { 0, 2, 1, 3, 5, 4 };
-        Point exodusCorners[6];
-        for (int i = 0; i < 6; i++) std::copy(corners[exodusOrder[i]], corners[exodusOrder[i]] + 3, exodusCorners[i]);
-        return vtknVerdict::wedge_scaled_jacobian(6, exodusCorners);
-    }
-
     double GetVerdictMetric(int32_t metric, int cellType, const Point* corners)
     {
         switch (metric)
@@ -175,7 +165,7 @@ namespace
                     case VTK_QUAD: return vtknVerdict::quad_scaled_jacobian(4, corners);
                     case VTK_TETRA: return vtknVerdict::tet_scaled_jacobian(4, corners);
                     case VTK_HEXAHEDRON: return vtknVerdict::hex_scaled_jacobian(8, corners);
-                    case VTK_WEDGE: return GetWedgeScaledJacobian(corners);
+                    case VTK_WEDGE: return vtknVerdict::wedge_scaled_jacobian(6, corners);
                     case VTK_PYRAMID: return vtknVerdict::pyramid_scaled_jacobian(5, corners);
                     default: return NotDefined;
                 }

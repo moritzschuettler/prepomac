@@ -18,6 +18,7 @@ using System.IO;
 using System.Drawing;
 using System.Windows.Forms;
 using System.IO.Compression;
+using System.Globalization;
 using DynamicTypeDescriptor;
 
 namespace PrePoMax
@@ -34,6 +35,44 @@ namespace PrePoMax
         [StandardValue("Ask", DisplayName = "Ask")]
         Ask,
     }
+    [PmxType(10538)]
+    public enum NumberFormatType
+    {
+        Scientific,
+        General
+    }
+    [PmxType(10555)]
+    public enum DateFormatEnum
+    {
+        [StandardValue("System", DisplayName = "System (regional)",
+                       Description = "The short date format of the Windows regional settings.")]
+        System,
+        //
+        [StandardValue("Iso", DisplayName = "yyyy-MM-dd", Description = "Year, month, day (ISO 8601).")]
+        Iso,
+        //
+        [StandardValue("DayMonthYear", DisplayName = "dd.MM.yyyy", Description = "Day, month, year.")]
+        DayMonthYear,
+        //
+        [StandardValue("MonthDayYear", DisplayName = "MM/dd/yyyy", Description = "Month, day, year.")]
+        MonthDayYear,
+        //
+        [StandardValue("Custom", DisplayName = "Custom", Description = "A custom .NET date format.")]
+        Custom,
+    }
+    [PmxType(10556)]
+    public enum TimeFormatEnum
+    {
+        [StandardValue("Hours24", DisplayName = "24-hour (HH:mm:ss)", Description = "24-hour clock.")]
+        Hours24,
+        //
+        [StandardValue("Hours12", DisplayName = "12-hour (hh:mm:ss AM/PM)", Description = "12-hour clock.")]
+        Hours12,
+        //
+        [StandardValue("System", DisplayName = "System (regional)",
+                       Description = "The long time format of the Windows regional settings.")]
+        System,
+    }
     [PmxType(10529)]
     public class GeneralSettings : ISettings
     {
@@ -43,10 +82,12 @@ namespace PrePoMax
         [PmxKey(2)] private bool _saveResultsInPmx;
         [PmxKey(3)] private CompressionLevel _compressionLevel;
         [PmxKey(4)] private UnitSystemType _unitSystemType;
-        // CAD periodic surface split of older files when their history is regenerated
-        [PmxKey(5)] private int _numOfSplitFaces;
-        // Mesh edge angle
-        [PmxKey(6)] private double _edgeAngle;
+        // Display formats
+        [PmxKey(15)] private NumberFormatType _numberFormat;
+        [PmxKey(16)] private int _numberOfSignificantDigits;
+        [PmxKey(17)] private DateFormatEnum _dateFormat;
+        [PmxKey(18)] private string _customDateFormat;
+        [PmxKey(19)] private TimeFormatEnum _timeFormat;
         // Post-processing
         [PmxKey(7)] private RunPostProcessingEnum _runHistoryPostprocessing;
         // Property editor
@@ -67,25 +108,37 @@ namespace PrePoMax
         public bool SaveResultsInPmx { get { return _saveResultsInPmx; } set { _saveResultsInPmx = value; } }
         public CompressionLevel CompressionLevel { get { return _compressionLevel; } set { _compressionLevel = value; } }
         public UnitSystemType UnitSystemType { get { return _unitSystemType; } set { _unitSystemType = value; } }
-        public int NumOfSplitFaces
+        public NumberFormatType NumberFormat { get { return _numberFormat; } set { _numberFormat = value; } }
+        public int NumberOfSignificantDigits
         {
-            get { return _numOfSplitFaces; }
+            get { return _numberOfSignificantDigits; }
             set
             {
-                _numOfSplitFaces = value;
-                if (_numOfSplitFaces < 1) _numOfSplitFaces = 1;
+                _numberOfSignificantDigits = value;
+                if (_numberOfSignificantDigits < 2) _numberOfSignificantDigits = 2;
+                if (_numberOfSignificantDigits > 8) _numberOfSignificantDigits = 8;
             }
         }
-        public double EdgeAngle
+        public DateFormatEnum DateFormat { get { return _dateFormat; } set { _dateFormat = value; } }
+        public string CustomDateFormat
         {
-            get { return _edgeAngle; }
+            get { return _customDateFormat; }
             set
             {
-                _edgeAngle = value;
-                if (_edgeAngle < 0) _edgeAngle = 0;
-                else if (_edgeAngle > 90) _edgeAngle = 90;
+                string format = value == null ? "" : value.Trim();
+                if (format.Length == 0) throw new CaeException("The custom date format must not be empty.");
+                try
+                {
+                    DateTime.Now.ToString(format, CultureInfo.InvariantCulture);
+                }
+                catch (FormatException)
+                {
+                    throw new CaeException("The custom date format '" + format + "' is not a valid date format.");
+                }
+                _customDateFormat = format;
             }
         }
+        public TimeFormatEnum TimeFormat { get { return _timeFormat; } set { _timeFormat = value; } }
         public RunPostProcessingEnum RunHistoryPostprocessing
         {
             get { return _runHistoryPostprocessing; }
@@ -112,12 +165,45 @@ namespace PrePoMax
             _saveResultsInPmx = true;
             _compressionLevel = CompressionLevel.Fastest;
             _unitSystemType = UnitSystemType.MM_TON_S_C;
-            _numOfSplitFaces = 2;
-            _edgeAngle = 30;
+            _numberFormat = NumberFormatType.General;
+            _numberOfSignificantDigits = 4;
+            _dateFormat = DateFormatEnum.System;
+            _customDateFormat = "yyyy-MM-dd";
+            _timeFormat = TimeFormatEnum.System;
             _runHistoryPostprocessing = RunPostProcessingEnum.Ask;
             _showAllProperties = true;
             //
             ResetFormSize();
+        }
+        // Display formats
+        public string GetNumberFormat()
+        {
+            if (_numberFormat == NumberFormatType.General)
+                return "G" + _numberOfSignificantDigits.ToString();
+            else
+                return "E" + (_numberOfSignificantDigits - 1).ToString();
+        }
+        public string GetDateFormat()
+        {
+            if (_dateFormat == DateFormatEnum.System) return Globals.SystemCulture.DateTimeFormat.ShortDatePattern;
+            else if (_dateFormat == DateFormatEnum.Iso) return "yyyy-MM-dd";
+            else if (_dateFormat == DateFormatEnum.DayMonthYear) return "dd.MM.yyyy";
+            else if (_dateFormat == DateFormatEnum.MonthDayYear) return "MM/dd/yyyy";
+            else if (_dateFormat == DateFormatEnum.Custom) return _customDateFormat;
+            else throw new NotSupportedException();
+        }
+        public string GetTimeFormat()
+        {
+            if (_timeFormat == TimeFormatEnum.Hours24) return "HH:mm:ss";
+            else if (_timeFormat == TimeFormatEnum.Hours12) return "hh:mm:ss tt";
+            else if (_timeFormat == TimeFormatEnum.System) return Globals.SystemCulture.DateTimeFormat.LongTimePattern;
+            else throw new NotSupportedException();
+        }
+        // The regional patterns are written with the regional separators and AM/PM designators
+        public IFormatProvider GetDateTimeFormatProvider()
+        {
+            if (_dateFormat == DateFormatEnum.System || _timeFormat == TimeFormatEnum.System) return Globals.SystemCulture;
+            else return CultureInfo.InvariantCulture;
         }
         // Recent files
         public string[] GetRecentFiles()

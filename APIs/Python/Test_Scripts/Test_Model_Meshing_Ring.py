@@ -18,24 +18,32 @@
 #    meshed as recorded: a ring is quadrilaterals only, every boundary node in two quads and every inner node in four,
 #    with as many layers and quads as recorded, no folded quad and a worst scaled Jacobian of 0.2 at least, and writes
 #    no message; a lattice has a boundary node in one quad. The annulus far off the centre, whose ring grid has a quad
-#    corner below the floor, is no ring and is meshed free, and so is the plate with the small turned hole, whose
-#    inner loop is shorter than a quarter of the outer one. The sharp thin tube keeps a right-angled lattice with
+#    corner below the floor, is no ring and is meshed free. The small turned square keeps its four corners and
+#    four edge midpoints inside an aligned local patch. The sharp thin tube keeps a right-angled lattice with
 #    one cell across its walls. The thin tube with radii keeps its ring and its baseline mesh.
 #  - Pinned counts: 30 elements on the outer edge of the annulus are carried to the inner one; 20 and 24 on the two
-#    leave it free with a message.
+#    are joined by two interior transitions, in either order. An odd difference still leaves it free with a message.
 #  - A full-quad recombination keeps the lattice of the sharp thin tube and the rings of the two curved shapes.
 #    Second order elements keep the annulus a ring.
 #  - ring_sweep.brep: a pipe of r 20 and r 12, a thin pipe of r 20 and r 18, the tube with radii and a square flange of
 #    60 with a bore of r 28, extruded by 30 mm and swept from their ends in z = 0: hexahedra only, the source a ring,
-#    the hexahedra a multiple of its quads, as many as recorded.
+#    the hexahedra a multiple of its quads, as many as recorded. The pipe with pinned 20/24 rims carries six layers
+#    of quadratic hexahedra and preserves all four rim counts.
 #  - ring_long_face.brep: the web of the revolved bracket of revolve_bracket.brep, a plane face 30 mm long and 10 mm
 #    high with a hole of r 3 near its lower edge. Its inner loop is 0.27 of its outer one, so it is no small hole, but
 #    its loops do not run side by side: the ring grid laid for the detection has a quad corner of 0.23, below the 0.5
 #    a ring is admitted with. It is no ring and is meshed free at the element size 2.63 without a message: the hole
 #    carries the 16 elements its size asks for, and the face is quadrilaterals only, fewer than 100, none with a
 #    corner below 0.4. As a ring both loops carried 36 elements and the face 180 quads with a worst corner of 0.2.
+#  - ring_split_end.brep: a pipe of r 5.72 and r 3.72, 2.5 mm long, whose end in z = 0 is a plane annulus of two closed
+#    circles and whose end in z = 2.5 has both circles split in two, the outer one at 143 degrees from the seam and
+#    the inner one at 58 degrees. The sweep carries the two vertices across to the other end, which splits the
+#    circles of the source: it stays a ring, of the pieces, with only the totals of its loops equal. Swept at the
+#    element size 2 it is hexahedra only, the source a ring of one layer with a worst scaled Jacobian of 0.8 at least
+#    and as many quads as recorded. Before, the source was meshed free with a worst corner of 0.35.
 #  The models were made by gmsh's OCC kernel through GmshCommon: plane surfaces of lines, circle arcs, closed circles
 #  and closed ellipses in z = 0, the solids extruded by 30 mm; the long face is cut from the boundary of the bracket.
+#  The pipe with the split end is a cell of a plate cut by a spline surface, exported as it was.
 #  With the environment variable PMX_RING_PLOT_DIR set, the meshes are written into that folder as PNG images.
 #
 #  PrePoMax.com -f ring_faces.brep -u MM_TON_S_C --script Test_Model_Meshing_Ring.py -g No -x Yes -w <dir>
@@ -60,13 +68,15 @@ MODELS = os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), "Models")
 PLOT_DIR = os.environ.get("PMX_RING_PLOT_DIR")
 MAX_SIZE = 5.0
 LONG_FACE_SIZE = 2.63
+SPLIT_END_SIZE = 2.0
+SPLIT_END_QUADS = 19
 SPACING = 150.0
 SHELLS = ["annulus", "annulus of halves", "turned seam", "thin washer", "eccentric", "very eccentric",
           "tube with radii", "thin tube", "thick tube", "plate large bore", "plate small bore", "elliptic ring",
           "L with small hole", "two holes", "small diamond"]
 SOLIDS = ["pipe", "thin pipe", "tube with radii", "flange"]
-# By shape: detected as a ring (None for not, else whether paired), submapped, the mapping chosen, the layers of a ring,
-# and the elements at the element size 5
+# By shape: detected as a ring (None for not, else whether paired), submapped, the mapping chosen, the layers of a ring
+# or the rings around the round holes of a lattice, and the elements at the element size 5
 EXPECTED = {"annulus": (True, False, "ring", 3, 78),
             "annulus of halves": (True, False, "ring", 3, 78),
             "turned seam": (True, False, "ring", 3, 78),
@@ -77,12 +87,12 @@ EXPECTED = {"annulus": (True, False, "ring", 3, 78),
             "thin tube": (True, True, "lattice", 0, 56),
             "thick tube": (True, True, "lattice", 0, 64),
             "plate large bore": (False, True, "ring", 2, 96),
-            "plate small bore": (None, True, "lattice", 0, 128),
+            "plate small bore": (None, True, "ringed lattice", 1, 160),
             "elliptic ring": (True, False, "ring", 1, 32),
-            "L with small hole": (None, True, "lattice", 0, 78),
-            "two holes": (None, True, "lattice", 0, 96),
-            "small diamond": (None, False, "free", 0, 0)}
-EXPECTED_HEXAHEDRA = {"pipe": 312, "thin pipe": 156, "tube with radii": 468, "flange": 576}
+            "L with small hole": (None, True, "ringed lattice", 1, 99),
+            "two holes": (None, True, "ringed lattice", 2, 160),
+            "small diamond": (None, True, "ringed lattice", 1, 148)}
+EXPECTED_HEXAHEDRA = {"pipe": 312, "thin pipe": 156, "tube with radii": 416, "flange": 576}
 PLOTTED = ["annulus", "turned seam", "thin washer", "eccentric", "tube with radii", "thin tube", "plate large bore",
            "elliptic ring"]
 
@@ -147,8 +157,8 @@ def edge_nodes(geometry_id):
     return pmx.create.selection_by_ids('femodel', 'nodes', 'geometry', [geometry_id]).preview().count
 
 
-def mesh(part, recombine="Simple", second_order=False, max_size=MAX_SIZE, pins=()):
-    """Meshes the part by a shell item; pins are (edge id, number of elements)."""
+def mesh(part, recombine="Simple", second_order=False, max_size=MAX_SIZE, pins=(), **shell):
+    """Meshes the part by a shell item with the given arguments; pins are (edge id, number of elements)."""
     items = pmx.model.mesh.setup_items
     items.add_meshing_parameters("PyTest_Ring_Size", pmx.create.selection_by_ids('geometry', 'parts', 'parts',
                                                                                  [part.id]),
@@ -161,7 +171,7 @@ def mesh(part, recombine="Simple", second_order=False, max_size=MAX_SIZE, pins=(
                                                                     {part.id: [edge_id]}), number_of_elements=count)
         names.append(name)
     items.add_shell_gmsh("PyTest_Ring", pmx.create.selection_by_ids('geometry', 'geometry', 'parts', [part.id]),
-                         algorithm_recombine=recombine)
+                         algorithm_recombine=recombine, **shell)
     names.append("PyTest_Ring")
     try:
         report = pmx.model.mesh.generate(part.name)
@@ -291,12 +301,19 @@ def min_corner_sine(elements, xyz):
 
 def mapping_of(elements):
     """How a mesh of quads was laid: a ring has every boundary node in two quads and every inner node in four, a lattice
-    has the inner nodes in four and a boundary node in one, anything else is free. Returns the mapping and the layers of
-    a ring: its quads over the nodes of one of its two loops."""
-    if not elements or any(len(e) != 4 for e in elements) or len(irregular_inner_nodes(elements)) > 0:
+    has the inner nodes in four and a boundary node in one, a ringed lattice is a lattice but for four inner nodes of
+    five quads at the ring around each of its round holes, anything else is free. Returns the mapping and the layers
+    of a ring: its quads over the nodes of one of its two loops; for a ringed lattice the number of its rings."""
+    if not elements or any(len(e) != 4 for e in elements):
         return "free", 0
     valence = valences(elements)
     boundary = boundary_nodes(elements)
+    irregular = irregular_inner_nodes(elements)
+    if len(irregular) > 0:
+        if len(irregular) % 4 == 0 and all(valence[node] == 5 for node in irregular) and \
+           any(valence[node] == 1 for node in boundary):
+            return "ringed lattice", len(irregular) // 4
+        return "free", 0
     if all(valence[node] == 2 for node in boundary):
         return "ring", len(elements) * 2 // len(boundary)
     if any(valence[node] == 1 for node in boundary):
@@ -379,6 +396,15 @@ def check_shells(parts):
                                                          str(round(quality, 3)))
         if name in PLOTTED or mapping == "free":
             plot("ring_" + name.replace(" ", "_"), title, face.elements, face.uv)
+        if name == "small diamond":
+            loops = boundary_loops(face.elements)
+            check([len(loop) for loop in loops] == [48, 8], "the square cutout changed the boundary counts")
+            x0 = SHELLS.index(name) * SPACING
+            outer, cutout = [{(round(face.uv[n][0] - x0, 7), round(face.uv[n][1], 7)) for n in loop} for loop in loops]
+            hole = {(26, 30), (30, 26), (34, 30), (30, 34), (28, 28), (28, 32), (32, 28), (32, 32)}
+            plate = {(x, y) for x in range(0, 61, 5) for y in range(0, 61, 5) if x in (0, 60) or y in (0, 60)}
+            check(outer == plate, "the cutout changed the uniform outer boundary of the square plate")
+            check(cutout == hole, "the square cutout lost a corner or edge midpoint")
         if name == "tube with radii":
             nodes = sorted(tuple(float(c).hex() for c in p) for p in face.xyz.values())
             connectivity = sorted(tuple(sorted(tuple(face.xyz[n]) for n in e)) for e in face.elements)
@@ -415,15 +441,46 @@ def check_pins(parts):
           "30 elements on the outer edge are not carried to the inner one: " + str(counts))
     print("annulus with 30 elements on its outer edge: the inner carries", counts[1], "layers", layers, "quads",
           len(face.elements), "worst scaled Jacobian", round(quality, 3))
-    # 20 and 24 leave it free
-    mesh(part, pins=[(outer[0][0], 20), (inner[0][0], 24)])
-    face = FaceMesh(part.name)
-    messages = mapping_messages(part.name)
-    print("annulus with 20 and 24 elements:", face.kinds(), messages)
-    check(mapping_of(face.elements)[0] == "free" and len(messages) == 1 and
-          messages[0].startswith("Ring mapping:") and "is meshed free" in messages[0] and "20" in messages[0] and
-          "24" in messages[0], "20 and 24 elements must leave the annulus free with a message: " + str(messages))
-    plot("ring_annulus_pinned_20_24", "annulus, 20 and 24 elements: free " + str(face.kinds()), face.elements, face.uv)
+    for name, counts in [("annulus", (20, 24)), ("annulus", (24, 20)), ("turned seam", (20, 24)),
+                         ("eccentric", (20, 24)), ("eccentric", (24, 20))]:
+        part = parts[name]
+        edges = edges_by_length(part)
+        rims = [edges[round(2 * math.pi * r, 3)][0] for r in (20, 8 if name == "eccentric" else 10)]
+        mesh(part, pins=[(edge, count) for (edge, _), count in zip(rims, counts)])
+        face = FaceMesh(part.name)
+        check([edge_nodes(g) for _, g in rims] == list(counts), "the annulus changed a pinned rim count")
+        check_transition(face.elements, face.uv, counts, mapping_messages(part.name))
+        if name == "eccentric":
+            loops = boundary_loops(face.elements)
+            actual = {tuple(round(c, 6) for c in face.uv[n]) for loop in loops for n in loop}
+            expected = {(round(cx + radius * math.cos(2 * math.pi * i / count), 6),
+                         round(30 + radius * math.sin(2 * math.pi * i / count), 6))
+                        for cx, radius, count in [(630, 20, counts[0]), (634, 8, counts[1])] for i in range(count)}
+            check(actual == expected and len(face.elements) == 110, "the eccentric transition changed the fixture boundary or topology")
+    # An odd interval difference or insufficient room for the transition leaves the original surface mesh.
+    for name, radius, count, reason in [("annulus", 10, 23, "must be equal"),
+                                        ("thin washer", 17, 24, "minimum scaled Jacobian")]:
+        part = parts[name]
+        edges = edges_by_length(part)
+        rims = [edges[round(2 * math.pi * r, 3)][0] for r in (20, radius)]
+        mesh(part, pins=[(rims[0][0], 20), (rims[1][0], count)])
+        face = FaceMesh(part.name)
+        messages = mapping_messages(part.name)
+        check(mapping_of(face.elements)[0] == "free" and len(messages) == 1 and
+              "is meshed free" in messages[0] and reason in messages[0], name + " fallback: " + str(messages))
+        check([edge_nodes(g) for _, g in rims] == [20, count], name + " fallback changed the pinned boundary")
+
+
+def check_transition(quads, uv, counts, messages):
+    check(quads and all(len(e) == 4 for e in quads) and not messages, "the ring transition fell back: " + str(messages))
+    loops = boundary_loops(quads)
+    check(sorted(len(loop) for loop in loops) == sorted(counts), "the transition changed the two rims")
+    valence = valences(quads)
+    check(all(valence[n] == 2 for loop in loops for n in loop), "a transition touches a rim")
+    check(sorted(valence[n] for n in irregular_inner_nodes(quads)) == [3, 3, 5, 5], "unexpected interior transition nodes")
+    quality = min_scaled_jacobian(quads, uv)
+    check(quality >= 0.2, "the ring transition has a corner of scaled Jacobian " + str(quality))
+    print("annulus transition", counts, "quads", len(quads), "minimum scaled Jacobian", quality)
 
 
 def check_variants(parts):
@@ -485,10 +542,10 @@ class SweptMesh(object):
             result[names[count]] = result.get(names[count], 0) + 1
         return result
 
-    def source(self):
+    def source(self, ends=(0.0, 30.0)):
         """The quads of the hexahedra faces whose four nodes all lie in the end the sweep started from, z = 0 or z = 30,
         whichever has them."""
-        for z in (0.0, 30.0):
+        for z in ends:
             quads = []
             for element in self.elements:
                 if len(element) != 8:
@@ -507,7 +564,7 @@ def check_sweeps():
     pmx.import_file(os.path.join(MODELS, "ring_sweep.brep"))
     parts = parts_by_x(SOLIDS, known)
     items = pmx.model.mesh.setup_items
-    for name in SOLIDS:
+    for name, pinned in [(name, False) for name in SOLIDS] + [("pipe", True)]:
         part = parts[name]
         selection = pmx.create.selection_by_ids('geometry', 'parts', 'parts', [part.id])
         items.add_meshing_parameters("PyTest_Ring_Size", selection, relative_size=False, max_size=MAX_SIZE,
@@ -520,10 +577,21 @@ def check_sweeps():
         check(len(bottom) == 1, "the " + name + " has not one end face in z = 0: " + str(bottom))
         items.add_sweep_mesh("PyTest_Ring_Sweep", pmx.create.selection_by_ids('geometry', 'geometry', 'surfaces',
                                                                               {part.id: bottom}))
+        names = ["PyTest_Ring_Sweep", "PyTest_Ring_Size"]
+        rims = []
+        if pinned:
+            edges = edges_by_length(part)
+            for radius, count in [(20, 20), (12, 24)]:
+                for edge_id, geometry_id in edges[round(2 * math.pi * radius, 3)]:
+                    pin = "PyTest_Rim_" + str(edge_id)
+                    items.add_local_mesh_size(pin, pmx.create.selection_by_ids('geometry', 'geometry', 'edges',
+                                                                                {part.id: [edge_id]}), number_of_elements=count)
+                    names.append(pin)
+                    rims.append((geometry_id, count))
         try:
             report = pmx.model.mesh.generate(part.name)
         finally:
-            items.remove(["PyTest_Ring_Sweep", "PyTest_Ring_Size"])
+            items.remove(names)
         check(report[part.name] == "", "sweeping the " + name + " reported: " + report[part.name])
         mesh_ = SweptMesh(part.name)
         kinds = mesh_.kinds()
@@ -533,6 +601,13 @@ def check_sweeps():
         check(list(kinds.keys()) == ["hexahedron"] and len(messages) == 0,
               "the swept " + name + " must be hexahedra only: " + str(kinds) + " " + str(messages))
         uv = dict((node, (mesh_.xyz[node][0], mesh_.xyz[node][1])) for quad in source for node in quad)
+        if pinned:
+            # The closed rims of the quadratic hexes also carry one midside node per interval.
+            check(set(mesh_.node_counts) == {20} and len(rims) == 4 and all(edge_nodes(g) == 2 * count for g, count in rims),
+                  "the quadratic sweep changed a pinned rim")
+            check_transition(source, uv, (20, 24), messages)
+            check(len(mesh_.elements) == 6 * len(source), "the pipe must carry six complete layers of hexahedra")
+            continue
         mapping, layers = mapping_of(source)
         quality = min_scaled_jacobian(source, uv)
         check(mapping == "ring" and quality >= 0.2, "the source of the swept " + name + " is " + mapping +
@@ -548,6 +623,41 @@ def check_sweeps():
              " layers, " + str(len(source)) + " quads", source, uv)
 
 
+def check_split_end():
+    known = set(part.name for part in pmx.model.geometry.parts)
+    pmx.import_file(os.path.join(MODELS, "ring_split_end.brep"))
+    parts = [part for part in pmx.model.geometry.parts if part.name not in known]
+    check(len(parts) == 1, "ring_split_end.brep holds " + str(len(parts)) + " parts instead of one")
+    part = parts[0]
+    items = pmx.model.mesh.setup_items
+    selection = pmx.create.selection_by_ids('geometry', 'parts', 'parts', [part.id])
+    items.add_meshing_parameters("PyTest_Ring_Size", selection, relative_size=False, max_size=SPLIT_END_SIZE,
+                                 min_size=SPLIT_END_SIZE / 10)
+    items.add_sweep_mesh("PyTest_Ring_Sweep", selection)
+    try:
+        report = pmx.model.mesh.generate(part.name)
+    finally:
+        items.remove(["PyTest_Ring_Sweep", "PyTest_Ring_Size"])
+    check(report[part.name] == "", "sweeping the pipe with a split end reported: " + report[part.name])
+    mesh_ = SweptMesh(part.name)
+    kinds = mesh_.kinds()
+    messages = mapping_messages(part.name)
+    source = mesh_.source((0.0, 2.5))
+    uv = dict((node, (mesh_.xyz[node][0], mesh_.xyz[node][1])) for quad in source for node in quad)
+    mapping, layers = mapping_of(source)
+    quality = min_scaled_jacobian(source, uv)
+    print("swept pipe with a split end:", kinds, messages, "source", mapping, "quads", len(source), "layers", layers,
+          "worst scaled Jacobian", round(quality, 3))
+    check(list(kinds.keys()) == ["hexahedron"] and len(messages) == 0,
+          "the swept pipe with a split end must be hexahedra only: " + str(kinds) + " " + str(messages))
+    check(mapping == "ring" and layers == 1 and quality >= 0.8, "the source of the pipe with a split end is " +
+          mapping + " of " + str(layers) + " layers with a worst scaled Jacobian of " + str(quality))
+    check(len(source) == SPLIT_END_QUADS, "the source of the pipe with a split end has " + str(len(source)) +
+          " quads instead of " + str(SPLIT_END_QUADS))
+    plot("ring_source_split_end", "Source of the pipe with a split end: a ring of " + str(len(source)) + " quads",
+         source, uv)
+
+
 def check_long_face():
     known = set(part.name for part in pmx.model.geometry.parts)
     pmx.import_file(os.path.join(MODELS, "ring_long_face.brep"))
@@ -555,7 +665,7 @@ def check_long_face():
     check(len(parts) == 1, "ring_long_face.brep holds " + str(len(parts)) + " parts instead of one")
     part = parts[0]
     rings = detected_rings(part)
-    mesh(part, recombine="QuadDominant", max_size=LONG_FACE_SIZE)
+    mesh(part, recombine="QuadDominant", max_size=LONG_FACE_SIZE, boundary_layer="None")
     face = FaceMesh(part.name)
     messages = mapping_messages(part.name)
     mapping, layers = mapping_of(face.elements)
@@ -581,6 +691,7 @@ def main():
     check_pins(parts)
     check_variants(parts)
     check_sweeps()
+    check_split_end()
     check_long_face()
     print("TEST PASSED")
 

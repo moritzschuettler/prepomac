@@ -34,7 +34,7 @@ namespace APIs.Python.Model
             ResolvePart(partName);
             return ModelGateway.GetRecognizedMeshType(partName);
         }
-        public void CreateCompound(string[] partNames)
+        public void CreateCompound(string[] partNames, bool mergeShellSubParts = false)
         {
             if (partNames.Length < 2)
                 throw new PythonAPIException("The argument 'part_names' must name at least two parts, which is what " +
@@ -56,7 +56,13 @@ namespace APIs.Python.Model
                                              "parts of the same type. Give 'part_names' of one kind.");
             //
             EnsureCommandsAvailable();
-            MeshGateway.CreateAndImportCompoundPart(partNames);
+            if (mergeShellSubParts)
+            {
+                if (cadPartTypes.Count != 1 || !cadPartTypes.Contains(PartType.Shell))
+                    throw new PythonAPIException("A merged compound part can be made from CAD shell parts only.");
+                MeshGateway.CreateAndImportMergedCompoundPart(partNames);
+            }
+            else MeshGateway.CreateAndImportCompoundPart(partNames);
         }
         public void RegenerateCompound(string[] partNames)
         {
@@ -197,8 +203,9 @@ namespace APIs.Python.Model
         }
         public string GetMeshGroupId(string partName)
         {
-            CompoundGeometryPart compoundPart = ResolvePart(partName) as CompoundGeometryPart;
-            if (compoundPart == null || compoundPart.LinkedGroupId == System.Guid.Empty) return null;
+            GeometryPart compoundPart = ResolvePart(partName) as GeometryPart;
+            if (compoundPart == null || !compoundPart.HasLinkedGroup ||
+                compoundPart.LinkedGroupId == System.Guid.Empty) return null;
             //
             return compoundPart.LinkedGroupId.ToString();
         }
@@ -287,6 +294,59 @@ namespace APIs.Python.Model
             double offsetValue = offset == null ? 0 : PythonValueConverter.ToFiniteDouble(offset, "offset");
             EnsureCommandsAvailable();
             return MeshGateway.OffsetFace(geometrySelection, offsetValue);
+        }
+        public void MoveFacesToSubPart(SelectionAPI selection, string subPartName)
+        {
+            GeometrySelection geometrySelection = BuildFaceSelection(selection);
+            EnsureCommandsAvailable();
+            MeshGateway.MoveShellFacesToSubPart(geometrySelection, subPartName);
+        }
+        public string[] GetShellSubPartNames(string partName)
+        {
+            GeometryPart part = ResolvePart(partName) as GeometryPart;
+            if (part == null) throw new PythonAPIException("The part '" + partName + "' is not a geometry part.");
+            return part.GetShellSubPartNames();
+        }
+        public void RenameShellSubPart(string partName, string oldName, string newName)
+        {
+            GeometryPart part = ResolvePart(partName) as GeometryPart;
+            if (part == null || !part.HasShellSubParts)
+                throw new PythonAPIException("The part '" + partName + "' has no shell sub-parts.");
+            string storedOldName = FindName(part.GetShellSubPartNames(), oldName);
+            if (storedOldName == null)
+                throw new PythonAPIException("The part '" + partName + "' has no sub-part named '" + oldName + "'.");
+            PythonNameComparer.ValidateFormat(newName, "new_name", storedOldName);
+            HashSet<string> reservedNames = ModelResolver.GetModel().GetReservedPartNames();
+            if (!PythonNameComparer.AreSame(newName, storedOldName) && reservedNames.Contains(newName))
+                throw new PythonAPIException("The name '" + newName + "' is already used by another part.");
+            //
+            EnsureCommandsAvailable();
+            MeshGateway.RenameShellSubPart(part.Name, storedOldName, newName);
+        }
+        public void MergeShellSubParts(string partName, string[] subPartNames)
+        {
+            GeometryPart part = ResolvePart(partName) as GeometryPart;
+            if (part == null || !part.HasShellSubParts)
+                throw new PythonAPIException("The part '" + partName + "' has no shell sub-parts.");
+            if (subPartNames == null || subPartNames.Length < 2)
+                throw new PythonAPIException("The argument 'sub_part_names' must name at least two sub-parts.");
+            string[] storedNames = new string[subPartNames.Length];
+            for (int i = 0; i < subPartNames.Length; i++)
+            {
+                storedNames[i] = FindName(part.GetShellSubPartNames(), subPartNames[i]);
+                if (storedNames[i] == null)
+                    throw new PythonAPIException("The part '" + partName + "' has no sub-part named '" +
+                                                 subPartNames[i] + "'.");
+            }
+            EnsureCommandsAvailable();
+            MeshGateway.MergeShellSubParts(part.Name, storedNames);
+        }
+        public string[] ExtractSubParts(string[] subPartNames)
+        {
+            if (subPartNames == null || subPartNames.Length == 0)
+                throw new PythonAPIException("The argument 'sub_part_names' must not be empty.");
+            EnsureCommandsAvailable();
+            return MeshGateway.ExtractSubPartsToParts(subPartNames);
         }
         public Dictionary<string, int> DeleteCadFaces(SelectionAPI selection)
         {

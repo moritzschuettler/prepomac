@@ -27,6 +27,12 @@ namespace CaeMesh
         [PmxKey(4)] private int[] _freeNodeIds;
         [PmxKey(5)] private int[] _errorNodeIds;
         [PmxKey(6)] private string _cadFileData;
+        [PmxKey(7)] [System.Runtime.Serialization.OptionalField]
+        private ShellSubPart[] _shellSubParts;
+        [PmxKey(8)] [System.Runtime.Serialization.OptionalField]
+        private Guid _shellLinkedGroupId;
+        [PmxKey(9)] [System.Runtime.Serialization.OptionalField]
+        private string[] _meshPartNamesToReplace;
         //
         // Derived from the geometry and recomputed from it, so they are not saved
         [NonSerialized]
@@ -96,6 +102,38 @@ namespace CaeMesh
         }
         public bool IsCADPart { get { return _cadFileData != null; } }
         /// <summary>
+        /// The groups of faces of a shell part that are meshed with it but become mesh parts of their own. The faces
+        /// of no group stay in the mesh part named after the part.
+        /// </summary>
+        public ShellSubPart[] ShellSubParts
+        {
+            get { return _shellSubParts; }
+            set { _shellSubParts = value != null && value.Length > 0 ? value : null; }
+        }
+        public bool HasShellSubParts { get { return _shellSubParts != null && _shellSubParts.Length > 0; } }
+        /// <summary>
+        /// The mesh parts of sub parts the part no longer has, which its next mesh replaces.
+        /// </summary>
+        public string[] MeshPartNamesToReplace
+        {
+            get { return _meshPartNamesToReplace ?? new string[0]; }
+            set { _meshPartNamesToReplace = value != null && value.Length > 0 ? value : null; }
+        }
+        /// <summary>
+        /// A part meshed into more than one mesh part - a compound part or a shell part with sub parts - gathers them
+        /// in a group of the mesh parts that carries this id.
+        /// </summary>
+        public virtual bool HasLinkedGroup { get { return HasShellSubParts; } }
+        public virtual Guid LinkedGroupId
+        {
+            get
+            {
+                if (_shellLinkedGroupId == Guid.Empty && HasShellSubParts) _shellLinkedGroupId = Guid.NewGuid();
+                return _shellLinkedGroupId;
+            }
+            set { _shellLinkedGroupId = value; }
+        }
+        /// <summary>
         /// The most structured mesh the part supports, recognized from its geometry.
         /// </summary>
         public MeshTypeEnum MeshType { get { return _meshType; } set { _meshType = value; } }
@@ -158,6 +196,9 @@ namespace CaeMesh
             _freeNodeIds = part.FreeNodeIds != null ? part.FreeNodeIds.ToArray() : null;
             _errorNodeIds = part.ErrorNodeIds != null ? part.ErrorNodeIds.ToArray() : null;
             _cadFileData = part._cadFileData != null ? part._cadFileData : null;
+            _shellSubParts = part._shellSubParts?.Select(shellSubPart => shellSubPart.DeepCopy()).ToArray();
+            _shellLinkedGroupId = part._shellLinkedGroupId;
+            _meshPartNamesToReplace = part._meshPartNamesToReplace?.ToArray();
             _meshType = part._meshType;
             _sweepDetection = part._sweepDetection;
             _cellsSweepDetections = part._cellsSweepDetections;
@@ -188,6 +229,51 @@ namespace CaeMesh
                 _smallFeatureSize = size;
             }
             return _smallFeatureEdgeIds;
+        }
+        public int GetFaceKey(int faceId)
+        {
+            int[] faceKernelIds = Visualization.FaceKernelIds;
+            if (faceKernelIds != null && faceKernelIds.Length == Visualization.FaceCount) return faceKernelIds[faceId];
+            else return faceId;
+        }
+        public int GetFaceIdOfKey(int faceKey)
+        {
+            for (int i = 0; i < Visualization.FaceCount; i++)
+            {
+                if (GetFaceKey(i) == faceKey) return i;
+            }
+            return -1;
+        }
+        /// <summary>
+        /// The index of the shell sub part each face of the part belongs to, or -1 for a face of none.
+        /// </summary>
+        public int[] GetFaceShellSubPartIds()
+        {
+            int[] faceShellSubPartIds = Enumerable.Repeat(-1, Visualization.FaceCount).ToArray();
+            if (_shellSubParts == null) return faceShellSubPartIds;
+            //
+            Dictionary<int, int> faceKeyFaceId = new Dictionary<int, int>();
+            for (int i = 0; i < faceShellSubPartIds.Length; i++) faceKeyFaceId[GetFaceKey(i)] = i;
+            //
+            int faceId;
+            for (int i = 0; i < _shellSubParts.Length; i++)
+            {
+                foreach (int faceKey in _shellSubParts[i].FaceKeys)
+                {
+                    if (faceKeyFaceId.TryGetValue(faceKey, out faceId)) faceShellSubPartIds[faceId] = i;
+                }
+            }
+            return faceShellSubPartIds;
+        }
+        public ShellSubPart GetShellSubPart(string subPartName)
+        {
+            if (_shellSubParts == null) return null;
+            return _shellSubParts.FirstOrDefault(shellSubPart => shellSubPart.Name == subPartName);
+        }
+        public string[] GetShellSubPartNames()
+        {
+            if (_shellSubParts == null) return new string[0];
+            return _shellSubParts.Select(shellSubPart => shellSubPart.Name).ToArray();
         }
         //
         public void CADFileDataFromFile(string brepFileName)

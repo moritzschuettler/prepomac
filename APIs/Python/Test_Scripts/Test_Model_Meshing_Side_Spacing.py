@@ -4,16 +4,20 @@
 #Checks opposite-side node spacing on structured shell faces. Split plates and strips cover pinned counts, shared
 #edges, differently sized sides, and the grid and free-mesh choices. A cylinder, ring sector and cone test curved
 #sides. Two faces cut from extruded solids check both orientations. L and U parts cover submap alignment and
-#propagation. Two pins on a sharp L give right-angled grids. On the filleted L, the quality veto restores the
-#original boundary and grid. Other controls cover an unchanged hole and different-shaped sides, a retained
-#low-gain chain, and edges held fixed by thin neighbours.
+#propagation. Two pins on a sharp L give right-angled grids. The filleted L keeps its matched boundary with the
+#straight lines of its grid, at 46 elements on its long edge too. Other controls cover an unchanged hole and
+#different-shaped sides, a retained low-gain chain, and edges held fixed by thin neighbours.
 #Below 5 degrees, a split plate and the user's rectangular frame scaled by 1/11 can align. Fixed split vertices
 #or a shared edge beside a free face can prevent alignment and leave the whole mesh unchanged. A second frame
 #has a wall a third of the default element size. The GmshCommon generator is
-#Models/Generators/Make_Side_Spacing.py. Closed shells from the fillet3 and twist examples cover the removal
-#of refused submaps and the guard for a free face beside a chain.
-#A strip shares its pin pattern with a plate through a round hole at both sides of the 5-degree threshold.
-#A mixed-hole plate aligns the cornered hole with its outer edges while both cases keep their round rims fixed.
+#Models/Generators/Make_Side_Spacing.py. Closed shells from the fillet3 and twist examples cover two frames
+#submapped inside rings along both their loops (refused submaps meshed free before the rings), and a face beside a
+#chain, split into patches (a free face that kept its own boundary before the patches).
+#A strip shares its pin pattern with a plate through a round hole at both sides of the 5-degree threshold; the lines
+#of the plate are straight away from the hole, on which the lattice is centred.
+#A mixed-hole plate aligns the cornered hole with the outer edge it faces while both cases keep their round rims fixed.
+#The plates are meshed with the corner range of 45 to 135 degrees they were drawn for: at the default of 30 to 150 the
+#joints of 143 degrees beside the notch of the different shape are corners, not points of its side.
 #
 #  PrePoMax.com -f side_spacing.brep -u MM_TON_S_C --script Test_Model_Meshing_Side_Spacing.py -g No -x Yes -w <dir>
 #
@@ -53,7 +57,8 @@ def mesh(part, pins, recombine, second_order, algorithm_2d, max_size=MAX_SIZE, m
     items.add_meshing_parameters(names[0], selection, relative_size=False, max_size=max_size, min_size=min_size,
                                  second_order=second_order)
     selection = pmx.create.selection_by_ids("geometry", "geometry", "parts", [part.id])
-    items.add_shell_gmsh(names[1], selection, algorithm_2d=algorithm_2d, algorithm_recombine=recombine)
+    items.add_shell_gmsh(names[1], selection, algorithm_2d=algorithm_2d, algorithm_recombine=recombine,
+                         transfinite_min_angle_deg=45.0)
     for edge_id, count in pins:
         names.append("Spacing_Pin" + str(len(names)))
         items.add_local_mesh_size(names[-1], edge_selection(part, edge_id), number_of_elements=count)
@@ -196,11 +201,11 @@ def fractions_lean(rows, height):
 def check_baseline(label, grid):
     fingerprints = {
         "different shape": "f38987573725471903b8a480eb24d1d36fd215761ad774c5c94b054f6bcdc2af",
-        "filleted L quality veto": "b7be82287d52252813f54bb464f2d1d9882e9982e4f58fd4207d4b2b05ed8010",
+        "filleted L with 46 elements": "bb1250b20b8248381a4fec6d530cd1fce4a07386f91e9fe43ad5bda9e015decf",
         "hole plate": "9a70daade7aa049577d0d3137d71f2e4f2fc79c2a531b59c86b56386162033b0",
         "below threshold with fixed vertices": "6112b70cbf9f86544be1a2e3e3ec852c4a5f64c8844fd6afb359ea1e46fbc850",
-        "below threshold with a free neighbour": "93e59d09cfd2a4a72d050f8901bf9414d283bbfbba99ff2605582bb5bf5ac22d",
-        "all edges fixed": "f4db3849465e14aab4aa14e0e43a39e7a916f375e608f28caea3fd3bc9aeafe3",
+        "below threshold with a free neighbour": "6b6d169a22a7db65f868e428050c51715a0bfd1f1bf6e11c9d5023ed484920da",
+        "all edges fixed": "7719c0008b532c7572242f6cf7b104b882e1680fe5849bb0bc5c2410788e3c83",
     }
     check(grid.fingerprint() == fingerprints[label], label + " differs from its baseline mesh")
 
@@ -289,8 +294,11 @@ print("  trapezoid fingerprint " + grid.fingerprint())
 check(grid.node_counts == {4} and not output and lean < 0.1, "the trapezoid's side fractions differ")
 check_count(rows[0], 0, 30, 12)
 
-free_neighbour_baseline = {"Simple": "a03b1408dfefa78f36834525caad8d7488341a4fd4ca36a3dbbc43d474f65d97",
-                           "QuadDominant": "c6b8d290e1c4343c64af304fc2b12d0309a6dfa70c3d60e96d9aeffb39016929"}
+# The neighbour, a face of five corners, is laid as five blocks of quads around one inner node since the faces of five
+# to seven sides are (submapped with turns found by search before, and meshed free before 2026-12-06); the nodes of
+# its edges still move with the plate as those of a free face do
+free_neighbour_baseline = {"Simple": "2a06b986a79705624527314830dce0a1735531109cf3fc4478cd497fc85d5151",
+                           "QuadDominant": "2a06b986a79705624527314830dce0a1735531109cf3fc4478cd497fc85d5151"}
 for recombine in ("Simple", "QuadDominant"):
     grid, rows, lean, worst, output = case("free neighbour " + recombine, 1200, 12, recombine=recombine)
     plate = [element for element in grid.elements if max(grid.uv[node][1] for node in element) <= 40 + EPS]
@@ -312,7 +320,7 @@ for recombine in ("Simple", "QuadDominant"):
 pins = ((0, 30, 4), (0, 170, 4), (40, 170, 4), (40, 30, 4))
 grid, rows, lean, worst, output = case("wide QuadDominant", 1350, recombine="QuadDominant", edge_pins=pins)
 check(any("is meshed free" in line and "lean its grid" in line for line in output), "the wide free mesh was not kept")
-check(grid.node_counts == {4} and len(grid.elements) == 45 and abs(worst - 0.525039) < EPS,
+check(grid.node_counts == {4} and len(grid.elements) == 59 and abs(worst - 0.518765) < EPS,
       "the wide plate did not retain the expected free quads")
 check(worst > math.cos(math.radians(lean)) and lean > 60, "the wide plate has a worse corner than its grid")
 
@@ -428,15 +436,13 @@ print("  fillet boundary fingerprint " + fingerprint_rows(grid, arc))
 check(fingerprint_rows(grid, arc) == "28e8a7d49ea703fceb92a98b182a76a93c497946a4edada146251f8d7e47012f",
       "the fillet's arc nodes moved")
 
-label = "filleted L quality veto"
+label = "filleted L with 46 elements"
 grid, lean, worst, output = measure(label, 2850, ((70, 40, 46),), lambda g: math.degrees(
     math.atan2(abs(g.row(0)[len(g.row(80))] - 30), 40)))
-check(grid.node_counts == {4} and len(grid.elements) == 600 and not output, "the vetoed L lost its submapped grid")
-check(lean > 20 and abs(worst - 0.554068) < EPS, "the vetoed L did not recover its original grid")
+check(grid.node_counts == {4} and len(grid.elements) == 600 and not output,
+      "the L with 46 elements lost its submapped grid")
+check(lean < 2 and abs(worst - 0.707107) < EPS, "the L with 46 elements did not keep its matched grid of straight lines")
 check_count(grid.row(40), 30, 100, 46)
-boundary = boundary_nodes(parts[2850], lambda *_: True)
-check(fingerprint_rows(grid, boundary) == "edba55cc9a17371c8c4dd22cc06cd634ba76a43617d4b792120f329a78c8dca2",
-      "the vetoed L did not restore its boundary")
 check_baseline(label, grid)
 
 grid, lean, worst, output = measure("hole plate", 3000, (), lambda g: max_lean(g.row(0), g.row(40), 40))
@@ -476,7 +482,7 @@ check(3.4 < lean < 3.45, "the chain with an initial lean of 6.49 degrees did not
 
 grid, lean, worst, output = measure("all edges fixed", 3450, ((30, 0, 12),),
                                    lambda g: fractions_lean([g.row(0), g.row(40)], 40))
-check(17 < lean < 18, "the fixed chain did not retain its above-threshold lean")
+check(21 < lean < 22, "the fixed chain did not retain its above-threshold lean")
 check_baseline("all edges fixed", grid)
 
 
@@ -538,15 +544,17 @@ def check_refused_patches():
     _, output = mesh(part, ((int(split_edge), 5),), "QuadDominant", False, "Automatic",
                      max_size=0.0361, min_size=0.00361)
     grid = FaceMesh(part, planar(4200))
-    baseline = {9: "aa3eac48e46860efdc87e93501246610869f796cebc195ef2dde7cacace4a297",
-                12: "e8b153142fbed7a0d75b807a1985506a6ad7d4567bfaae34aeef2112394144ef"}
+    # Both frames are submapped inside rings along their two loops, two rings along each (528 quads with one);
+    # refused for a quad corner of 0.112 and meshed free with 549 and 547 quads before the rings
+    baseline = {9: "ef2680cd3e5ab8638159db84acd8d2a52fb3491013ebd18cf94ff45d5f4569ef",
+                12: "b640f6179590ccbf5f28aa5b06e6009a456dc9caea28402dc459d49a29045cac"}
     for face_id, expected in baseline.items():
         elements = face_elements(part, grid, face_id)
-        check(any("Surface %d " % face_id in line and "is meshed free" in line for line in output),
-              "the refused submap did not fall back to a free face")
-        expected_quads = 550 if face_id == 9 else 548
-        check(len(elements) == expected_quads and grid.node_counts == {4}, "the refused submap lost its free quads")
-        check(boundary_fingerprint(grid, elements) == expected, "the refused submap kept its matched boundary")
+        check(not any("Surface %d " % face_id in line for line in output),
+              "the frame inside its rings wrote: " + str(output))
+        check(len(elements) == 704 and grid.node_counts == {4},
+              "the frame inside its rings lost its quads: " + str(len(elements)))
+        check(boundary_fingerprint(grid, elements) == expected, "the frame inside its rings changed its boundary")
     wall = face_elements(part, grid, 3)
     check(len(wall) == 132 and grid.worst_corner(wall) > 1 - EPS, "the adjoining wall lost its right-angled grid")
     sides = [sorted(y for x, y, z in grid.xyz.values() if abs(x - 4200 - side) < EPS and abs(z + 0.3) < EPS)
@@ -562,27 +570,31 @@ def check_free_face_guard():
     grid = FaceMesh(part, planar(4350))
     free = face_elements(part, grid, 6)
     submap = face_elements(part, grid, 9)
-    check(boundary_fingerprint(grid, free) == "bc90d909fd813d1b34b258bc17098202a05d7147e23abe38e4c9bc98ec1bf83f",
-          "the poor free face did not recover its fixed boundary")
-    check(len(free) == 683 and abs(grid.worst_corner(free) - 0.644742) < EPS,
-          "the poor free face did not recover its baseline quality")
-    check(grid.fingerprint(free) == "98cb8c2d37e34025d3edf6299df0043fa05e1e3a481f0c9d8a2ae38aedb85c70",
-          "the poor free face changed from its baseline mesh")
-    check(len(submap) == 476 and abs(grid.worst_corner(submap) - 0.414856) < EPS,
-          "spacing did not rematch the chain around the fixed free face")
+    # The face beside the chain is split into patches, their worst corners raised; a free mesh of 683 quads with a
+    # worst corner of 0.644742 beside a chain of 476 quads with 0.414856 before the patches, 0.323134 beside 0.324132
+    # with the patches before the worst corners of patches and plane submapped grids were raised
+    check(boundary_fingerprint(grid, free) == "281e8f5a47fbceaf4e08667a5f86030c74bbf7c101f0abf5506ebf0df0d73d20",
+          "the face beside the chain changed its boundary")
+    check(len(free) == 464 and abs(grid.worst_corner(free) - 0.707527) < EPS,
+          "the face beside the chain changed its quads or quality")
+    check(grid.fingerprint(free) == "5e5e87e5bc6884d4852a26153e60ab6d4393771cc6a9bc9186925303a7ee6384",
+          "the face beside the chain changed from its baseline mesh")
+    check(len(submap) == 455 and abs(grid.worst_corner(submap) - 0.645252) < EPS,
+          "the chain beside the face changed its grid")
 
 
 check_refused_patches()
 check_free_face_guard()
 
 
-def check_round_rim(grid, cx, cy, radius, fingerprint):
+def check_round_rim(grid, cx, cy, radius, count, fingerprint):
     rim = sorted((x, y) for x, y in grid.uv.values() if abs(math.hypot(x - cx, y - cy) - radius) < EPS)
-    check(len(rim) == 16 and hashlib.sha256(repr(rim).encode("ascii")).hexdigest() == fingerprint,
-          "the round rim moved from its baseline")
+    found = hashlib.sha256(repr(rim).encode("ascii")).hexdigest()
+    check(len(rim) == count and found == fingerprint,
+          "the round rim moved from its baseline: " + str(len(rim)) + " nodes, " + found)
 
 
-def check_round_strip(pin, total, plate_count, expected_quality, baseline_quality):
+def check_round_strip(pin, total, plate_count, expected_quality):
     part = parts[4500]
     data = part.get_edge_data()
     pins = [int(i) for i, length, center in zip(data.ids, data.lengths, data.centroids)
@@ -598,16 +610,17 @@ def check_round_strip(pin, total, plate_count, expected_quality, baseline_qualit
     strip = [element for element in grid.elements if max(grid.uv[n][1] for n in element) <= 40 + EPS]
     plate = [element for element in grid.elements if min(grid.uv[n][1] for n in element) >= 40 - EPS]
     check(len(strip) == 8 * total and len(plate) == plate_count and grid.node_counts == {4} and not output,
-          "the strip or the round-hole plate lost its grid")
+          "the strip or the round-hole plate lost its grid: " + str((len(strip), len(plate))))
     strip_lean = max_lean(bottom, shared, 40)
     plate_lean = max_lean(shared, top, 60)
     quality = grid.worst_corner(plate)
     check(strip_lean < 0.1 and plate_lean < 0.1 and grid.worst_corner(strip) > 1 - EPS,
           "the spacing did not cross the shared edge and the round hole")
-    check(abs(quality - expected_quality) < EPS, "the round-hole grid changed quality")
-    if pin == 7:
-        check(quality >= baseline_quality - 0.02, "the exact chain made the round-hole grid too much worse")
-    check_round_rim(grid, 50, 70, 12, "519f76c546585d3b0b94ed61768b53269edd9ff341c5b2887ed4d45f29c1a610")
+    check(abs(quality - expected_quality) < EPS, "the round-hole grid changed quality: " + str(quality))
+    away = [grid.uv[n] for element in plate for n in element if abs(grid.uv[n][1] - 70) > 25]
+    check(len(away) > 0 and all(min(abs(x - u) for u in top) < EPS for x, y in away),
+          "the lines of the round-hole plate are not straight away from the hole")
+    check_round_rim(grid, 50, 70, 12, 24, "c0c8b6521df58c8e160217da0223bdf74c85207013c7144279f0bea8a4d6f7a5")
     print("round strip pin %d lean %.6f, worst %.6f; round plate lean %.6f, worst %.6f" %
           (pin, strip_lean, grid.worst_corner(strip), plate_lean, quality))
 
@@ -616,36 +629,36 @@ def check_mixed_holes():
     part = parts[4650]
     _, output = mesh(part, (), "Simple", False, "Automatic")
     grid = FaceMesh(part, planar(4650))
-    check(len(grid.elements) == 264 and grid.node_counts == {4} and not output,
-          "the mixed-hole plate lost its grid")
+    check(len(grid.elements) == 292 and grid.node_counts == {4} and not output,
+          "the mixed-hole plate lost its grid: " + str(len(grid.elements)))
     quality = grid.worst_corner()
-    check(abs(quality - 0.858053) < EPS, "the mixed-hole grid changed quality")
+    check(abs(quality - 0.895266) < EPS, "the mixed-hole grid changed quality: " + str(quality))
 
     def column(x):
         return sorted(y for u, y in grid.uv.values() if abs(u - x) < EPS)
 
     bottom, top = grid.row(0), grid.row(80)
     left, right = column(0), column(100)
-    check(max_lean(bottom, top, 80) < 0.1 and max_lean(left, right, 100) < 0.1,
-          "the outer edges of the mixed-hole plate are skewed")
+    check(max_lean(bottom, top, 80) < 0.1, "the outer edges of the mixed-hole plate are skewed")
     for edge in (bottom, top):
         for y in (23, 57):
             hole = intervals(grid.row(y), 53, 78)
             match = intervals(edge, 53, 78)
             check(len(hole) == 6 and len(match) == 6 and max(abs(a - b) for a, b in zip(match, hole)) < EPS,
                   "a horizontal edge of the cornered hole did not align with the boundary")
-    for edge in (left, right):
-        for x in (53, 78):
-            hole = intervals(column(x), 23, 57)
-            match = intervals(edge, 23, 57)
-            check(len(hole) == 9 and len(match) == 9 and max(abs(a - b) for a, b in zip(match, hole)) < EPS,
-                  "a vertical edge of the cornered hole did not align through the round hole")
-    check_round_rim(grid, 25, 40, 10, "33cfbad06ae4eb52eb1ee6409029ac18bfdd539580c83dbab9d126437cff9bc2")
-    print("mixed holes: 264 quads, worst %.6f" % quality)
+    for edge, x in ((left, 53), (right, 78)):
+        hole = intervals(column(x), 23, 57)
+        match = intervals(edge, 23, 57)
+        check(len(hole) == 9 and len(match) == 9 and max(abs(a - b) for a, b in zip(match, hole)) < EPS,
+              "a vertical edge of the cornered hole did not align with the outer edge it faces")
+    check_round_rim(grid, 25, 40, 10, 24, "c24d18c003322ee3ea05222d5c12ea00151fa2ec963d4bcae25c5798724361ad")
+    print("mixed holes: 292 quads, worst %.6f" % quality)
 
 
-check_round_strip(12, 26, 296, 0.723421, 0.789909)
-check_round_strip(7, 21, 236, 0.834268, 0.771253)
+# Two rings of quads around the round hole, on 24 nodes: 312 and 252 quads of a worst corner of 0.857690 with one
+# ring on 16
+check_round_strip(12, 26, 324, 0.871184)
+check_round_strip(7, 21, 264, 0.906047)
 check_mixed_holes()
 
 print("TEST PASSED")

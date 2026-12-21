@@ -35,14 +35,18 @@ namespace vtkn
         void SetRenderer(vtkRenderer* renderer);
         // A null color restores the per axis colors
         void SetOverrideColor(const double* color);
-        void AddSymbol(const double origin[3], const double axisDirections[3][3],
+        void AddSymbol(const std::string& name, const double origin[3], const double axisDirections[3][3],
                        const std::array<std::string, 3>& labels, double symbolSize);
         void Clear();
         bool IsEmpty() const { return Symbols.empty(); }
+        // The named symbol drawn closest to the display position, within the distance in pixels; of equally close
+        // ones the one drawn over the others
+        std::string Pick(double x, double y, double distance);
 
     private:
         struct Symbol
         {
+            std::string Name;
             CoorSysGeometry Geometry;
             double Origin[3];
             double AxisDirections[3][3];

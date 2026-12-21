@@ -21,7 +21,8 @@ using DynamicTypeDescriptor;
 
 namespace PrePoMax.Forms
 {
-    class FrmLoad : UserControls.FrmPropertyListView, IFormBase, IFormItemSetDataParent, IFormHighlight
+    class FrmLoad : UserControls.FrmPropertyListView, IFormBase, IFormItemSetDataParent, IFormHighlight,
+                    IFormSymbolItemPick
     {
         // Variables                                                                                                                
         private string[] _loadNames;
@@ -731,7 +732,8 @@ namespace PrePoMax.Forms
                 {
                     selectedId = lvTypes.FindItemWithText("Gravity").Index;
                     // Check for deleted regions
-                    if (vgl.RegionType == RegionTypeEnum.Selection.ToFriendlyString()) { }
+                    if (vgl.RegionType == RegionTypeEnum.Selection.ToFriendlyString() ||
+                        vgl.RegionType == RegionTypeEnum.WholeModel.ToFriendlyString()) { }
                     else if (vgl.RegionType == RegionTypeEnum.PartName.ToFriendlyString())
                         CheckMissingValueRef(ref partNames, vgl.PartName, s => { vgl.PartName = s; });
                     else if (vgl.RegionType == RegionTypeEnum.ElementSetName.ToFriendlyString())
@@ -746,7 +748,8 @@ namespace PrePoMax.Forms
                 {
                     selectedId = lvTypes.FindItemWithText("Centrifugal Load").Index;
                     // Check for deleted regions
-                    if (vcfl.RegionType == RegionTypeEnum.Selection.ToFriendlyString()) { }
+                    if (vcfl.RegionType == RegionTypeEnum.Selection.ToFriendlyString() ||
+                        vcfl.RegionType == RegionTypeEnum.WholeModel.ToFriendlyString()) { }
                     else if (vcfl.RegionType == RegionTypeEnum.PartName.ToFriendlyString())
                         CheckMissingValueRef(ref partNames, vcfl.PartName, s => { vcfl.PartName = s; });
                     else if (vcfl.RegionType == RegionTypeEnum.ElementSetName.ToFriendlyString())
@@ -769,7 +772,8 @@ namespace PrePoMax.Forms
                 {
                     selectedId = lvTypes.FindItemWithText("Body Force").Index;
                     // Check for deleted regions
-                    if (vbfl.RegionType == RegionTypeEnum.Selection.ToFriendlyString()) { }
+                    if (vbfl.RegionType == RegionTypeEnum.Selection.ToFriendlyString() ||
+                        vbfl.RegionType == RegionTypeEnum.WholeModel.ToFriendlyString()) { }
                     else if (vbfl.RegionType == RegionTypeEnum.PartName.ToFriendlyString())
                         CheckMissingValueRef(ref partNames, vbfl.PartName, s => { vbfl.PartName = s; });
                     else if (vbfl.RegionType == RegionTypeEnum.ElementSetName.ToFriendlyString())
@@ -902,7 +906,7 @@ namespace PrePoMax.Forms
                                          string[] coordinateSystemNames)
         {
             Step step = _controller.GetStep(_stepName);
-            System.Drawing.Color color = _controller.Settings.Pre.LoadSymbolColor;
+            System.Drawing.Color color = _controller.Settings.Color.LoadSymbolColor;
             bool twoD = _controller.Model.Properties.ModelSpace.IsTwoD();
             bool complex = step is SteadyStateDynamicsStep;
             // Populate list view
@@ -1027,7 +1031,7 @@ namespace PrePoMax.Forms
             name = "Gravity";
             loadName = GetLoadName(name);
             item = new ListViewItem(name);
-            GravityLoad gravityLoad = new GravityLoad(loadName, "", RegionTypeEnum.Selection, twoD, complex, 0);
+            GravityLoad gravityLoad = new GravityLoad(loadName, "", RegionTypeEnum.WholeModel, twoD, complex, 0);
             if (step.IsLoadSupported(gravityLoad))
             {
                 ViewGravityLoad vgl = new ViewGravityLoad(gravityLoad);
@@ -1041,7 +1045,8 @@ namespace PrePoMax.Forms
             loadName = GetLoadName(name);
             item = new ListViewItem(name);
             bool axisymmetric = _controller.Model.Properties.ModelSpace == ModelSpaceEnum.Axisymmetric;
-            CentrifLoad centrifLoad = new CentrifLoad(loadName, "", RegionTypeEnum.Selection, twoD, axisymmetric, complex, 0);
+            CentrifLoad centrifLoad = new CentrifLoad(loadName, "", RegionTypeEnum.WholeModel, twoD, axisymmetric, complex,
+                                                      0);
             ViewCentrifLoad vcfl = new ViewCentrifLoad(centrifLoad);
             if (step.IsLoadSupported(gravityLoad))
             {
@@ -1054,7 +1059,7 @@ namespace PrePoMax.Forms
             name = "Body Force";
             loadName = GetLoadName(name);
             item = new ListViewItem(name);
-            BodyForce bodyForce = new BodyForce(loadName, "", RegionTypeEnum.Selection, 0, 0, 0, twoD, complex, 0);
+            BodyForce bodyForce = new BodyForce(loadName, "", RegionTypeEnum.WholeModel, 0, 0, 0, twoD, complex, 0);
             if (step.IsLoadSupported(bodyForce))
             {
                 ViewBodyForce vbfl = new ViewBodyForce(bodyForce);
@@ -1286,6 +1291,16 @@ namespace PrePoMax.Forms
                         Section section = _controller.Model.Sections[load.RegionName];
                         _controller.Highlight3DObjects(new object[] { section.RegionName });
                     }
+                    else if (load.RegionType == RegionTypeEnum.WholeModel)
+                    {
+                        List<object> regionNames = new List<object>(_controller.Model.GetWholeModelPartNames());
+                        if (!(load is BodyForce))
+                        {
+                            foreach (var massSection in _controller.Model.GetWholeModelMassSections())
+                                regionNames.Add(massSection.RegionName);
+                        }
+                        _controller.Highlight3DObjects(regionNames.ToArray());
+                    }
                     else if (load.RegionType == RegionTypeEnum.Selection)
                     {
                         SetSelectItem();
@@ -1350,7 +1365,7 @@ namespace PrePoMax.Forms
         private void ShowHideSelectionForm()
         {
             if (FELoad != null && !(FELoad is BladeAeroLoad) && !(FELoad is BladeAeroPressureLoad) &&
-                FELoad.RegionType == RegionTypeEnum.Selection && Enabled)
+                _viewLoad.IsRegionPickedInView() && Enabled)
                 ItemSetDataEditor.SelectionForm.ShowIfHidden(this.Owner);
             else
                 ItemSetDataEditor.SelectionForm.Hide();
@@ -1359,7 +1374,7 @@ namespace PrePoMax.Forms
         }
         private void SetSelectItem()
         {
-            if (FELoad != null && FELoad.RegionType == RegionTypeEnum.Selection)
+            if (FELoad != null && _viewLoad.IsRegionPickedInView())
             {
                 if (FELoad is null) { }
                 else if (FELoad is CLoad) _controller.SetSelectItemToNode();
@@ -1403,6 +1418,8 @@ namespace PrePoMax.Forms
         {
             if (Enabled)
             {
+                if (FELoad != null && _viewLoad.SetRegionToPickedSelection(ids)) ShowHideSelectionForm();
+                //
                 if (FELoad != null && FELoad.RegionType == RegionTypeEnum.Selection)
                 {
                     if (FELoad is CLoad ||
@@ -1516,6 +1533,26 @@ namespace PrePoMax.Forms
         public void Highlight()
         {
             if (Enabled && !_closing) HighlightLoad();
+        }
+        // IFormSymbolItemPick
+        public bool PickSymbolItem(NamedClass item, Keys modifierKeys)
+        {
+            Load load = FELoad;
+            if (load == null) return false;
+            //
+            if (item is FeReferencePoint && Enabled && _viewLoad.SetRegionToPickedReferencePoint(item.Name))
+                ShowHideSelectionForm();
+            else if (item is CoordinateSystem && _viewLoad.DynamicCustomTypeDescriptor
+                     .GetProperty(nameof(_viewLoad.CoordinateSystemName)).IsBrowsable)
+                _viewLoad.CoordinateSystemName =
+                    SymbolItemPick.GetCoordinateSystemNameAfterPick(_viewLoad.CoordinateSystemName,
+                                                                    item.Name, modifierKeys);
+            else return false;
+            //
+            propertyGrid.Refresh();
+            _propertyItemChanged = true;
+            Highlight();
+            return true;
         }
         // IFormItemSetDataParent
         public bool IsSelectionGeometryBased()

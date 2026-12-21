@@ -125,7 +125,7 @@ namespace PrePoMax
             Vec3D p1 = new Vec3D(valueCoordinates[0]);
             Vec3D p2 = new Vec3D(valueCoordinates[1]);
             Vec3D distance = p2 - p1;
-            string numberFormat = Controller.Settings.NumberFormat.GetNumberFormat();
+            string numberFormat = Controller.Settings.General.GetNumberFormat();
             string lengthUnit = Controller.GetLengthUnit();
 
             text = string.Format("Distance: {0} {1}{2}", distance.Len.ToString(numberFormat), lengthUnit,
@@ -160,7 +160,7 @@ namespace PrePoMax
             lineCoordinates = linePoints.ToArray();
             anchorPoint = lineCoordinates[lineCoordinates.Length / 2].ToArray();
 
-            string numberFormat = Controller.Settings.NumberFormat.GetNumberFormat();
+            string numberFormat = Controller.Settings.General.GetNumberFormat();
             text = string.Format("Angle: {0}{1}", angle.ToString(numberFormat),
                                  StringAngleDegConverter.GetUnitAbbreviation());
         }
@@ -182,7 +182,7 @@ namespace PrePoMax
             lineCoordinates = ComputeCirclePoints(drawCenter, drawAxis, drawP1, 2 * Math.PI);
             anchorPoint = lineCoordinates[2].ToArray();
 
-            string numberFormat = Controller.Settings.NumberFormat.GetNumberFormat();
+            string numberFormat = Controller.Settings.General.GetNumberFormat();
             string lengthUnit = Controller.GetLengthUnit();
             text = string.Format("Radius: {0} {1}{2}", radius.ToString(numberFormat), lengthUnit,
                                  Environment.NewLine);

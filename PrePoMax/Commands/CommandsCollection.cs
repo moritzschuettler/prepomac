@@ -418,7 +418,7 @@ namespace PrePoMax.Commands
             // A command executed inside an older one, such as by its Python script, splits the way the older one does
             int numOfAutomaticSplitFaces = _controller.NumOfAutomaticSplitFaces;
             if (command.SplitsPeriodicFacesAutomatically)
-                _controller.NumOfAutomaticSplitFaces = _controller.Settings.General.NumOfSplitFaces;
+                _controller.NumOfAutomaticSplitFaces = _controller.Settings.Meshing.NumOfSplitFaces;
             try
             {
                 if (executeWithDialog && command is ICommandWithDialog cwd)

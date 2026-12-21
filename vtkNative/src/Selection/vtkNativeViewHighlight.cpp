@@ -12,11 +12,15 @@
 #include <vtkCellType.h>
 #include <vtkDataSetMapper.h>
 #include <vtkExtractEdges.h>
+#include <vtkIdList.h>
 #include <vtkNew.h>
+#include <vtkPlaneCollection.h>
+#include <vtkPointSet.h>
 #include <vtkPoints.h>
 #include <vtkPolyData.h>
 #include <vtkPolyDataSilhouette.h>
 #include <vtkProperty.h>
+#include <vtkTrivialProducer.h>
 #include <vtkUnstructuredGridGeometryFilter.h>
 
 #include <algorithm>
@@ -58,12 +62,171 @@ namespace vtkn
             }
             return true;
         }
+
+        // A vertex on every point a line of the data passes through
+        vtkSmartPointer<vtkPolyData> GetLineJoints(vtkDataSet* data)
+        {
+            vtkSmartPointer<vtkPolyData> joints = vtkSmartPointer<vtkPolyData>::New();
+            vtkPointSet* pointSet = vtkPointSet::SafeDownCast(data);
+            if (pointSet == nullptr || pointSet->GetPoints() == nullptr) return joints;
+            std::vector<bool> onLine(static_cast<size_t>(data->GetNumberOfPoints()), false);
+            vtkNew<vtkIdList> pointIds;
+            for (vtkIdType i = 0; i < data->GetNumberOfCells(); i++)
+            {
+                int cellType = data->GetCellType(i);
+                if (cellType != VTK_LINE && cellType != VTK_POLY_LINE && cellType != VTK_QUADRATIC_EDGE) continue;
+                data->GetCellPoints(i, pointIds);
+                for (vtkIdType j = 0; j < pointIds->GetNumberOfIds(); j++) onLine[pointIds->GetId(j)] = true;
+            }
+            vtkNew<vtkCellArray> vertices;
+            for (vtkIdType i = 0; i < static_cast<vtkIdType>(onLine.size()); i++)
+                if (onLine[i]) vertices->InsertNextCell(1, &i);
+            joints->SetPoints(pointSet->GetPoints());
+            joints->SetVerts(vertices);
+            return joints;
+        }
+
+        // Lines and round points in a flat color
+        void FormatUnlitActor(vtkActor* actor, const double* color, double pointSize, double lineWidth)
+        {
+            vtkProperty* property = actor->GetProperty();
+            property->SetColor(color[0], color[1], color[2]);
+            property->SetLighting(false);
+            property->SetAmbient(1);
+            property->SetDiffuse(0);
+            property->SetSpecular(0);
+            property->SetPointSize(static_cast<float>(pointSize));
+            property->SetLineWidth(static_cast<float>(lineWidth));
+            property->BackfaceCullingOff();
+            property->RenderPointsAsSpheresOn();
+            DrawPointsAsFlatRoundDots(actor);
+        }
+
+        vtkSmartPointer<vtkActor> CreateUnlitActor(vtkDataSet* data, const double* color, double pointSize,
+                                                   double lineWidth)
+        {
+            vtkSmartPointer<vtkActor> actor = CreateActor(data);
+            FormatUnlitActor(actor, color, pointSize, lineWidth);
+            return actor;
+        }
+
+        // How much wider than the lines and points the halo is, and how close to white its shade of their color
+        const double HaloWidth = 2;
+        const double HaloWhiteness = 0.65;
+
+        void GetHaloColor(const double* color, double* haloColor)
+        {
+            for (int i = 0; i < 3; i++) haloColor[i] = color[i] + (1 - color[i]) * HaloWhiteness;
+        }
     }
 
-    // The selection renderer of vtkControl, the layer between the overlay and the widgets (InitializeGeometry)
-    vtkRenderer* View::GetHighlightRenderer()
+    // The selected lines drawn as the lines of the mouse highlight: with round joints and ends, and with the halo
+    // under them, and the selected nodes with a halo in the size the dot itself gave up for it. The added actors are
+    // cut by the clipping planes of the lines and follow their visibility. A halo around the silhouette of a symbol would outline the whole symbol as one shape, so its silhouette edges are drawn
+    // in the color of the halo instead, which sets off each edge of the symbol
+    void View::AddSelectionHalo(PartActor& actor)
     {
-        return SelectionRenderer;
+        const vtkn_part_style& style = actor.GetStyle();
+        if (style.draw_on_geometry || style.keep_own_color) return;
+        AddSelectionGlow(actor);
+        vtkActor* geometry = actor.GetGeometry();
+        vtkMapper* mapper = geometry->GetMapper();
+        double color[3];
+        geometry->GetProperty()->GetColor(color);
+        double haloColor[3];
+        GetHaloColor(color, haloColor);
+        if (vtkPolyDataSilhouette::SafeDownCast(mapper->GetInputAlgorithm()) != nullptr)
+        {
+            geometry->GetProperty()->SetColor(haloColor);
+            return;
+        }
+        if (vtkTrivialProducer::SafeDownCast(mapper->GetInputAlgorithm()) == nullptr) return;
+        vtkPolyData* polyData = actor.GetPolyData();
+        if (polyData == nullptr || polyData->GetNumberOfPolys() > 0 || polyData->GetNumberOfStrips() > 0) return;
+        bool onlyLines = polyData->GetNumberOfLines() > 0 && polyData->GetNumberOfVerts() == 0;
+        bool onlyNodes = polyData->GetNumberOfVerts() > 0 && polyData->GetNumberOfLines() == 0;
+        if (!onlyLines && !onlyNodes) return;
+        if (mapper->GetClippingPlanes() == nullptr)
+        {
+            vtkNew<vtkPlaneCollection> planes;
+            mapper->SetClippingPlanes(planes);
+        }
+        if (onlyNodes)
+        {
+            double haloPointSize = geometry->GetProperty()->GetPointSize() + PartActor::SelectionNodeHaloSize;
+            AddSelectionHaloActor(CreateUnlitActor(polyData, haloColor, haloPointSize, haloPointSize), HaloRenderer,
+                                  geometry);
+            return;
+        }
+        double lineWidth = geometry->GetProperty()->GetLineWidth();
+        double haloLineWidth = lineWidth + HaloWidth;
+        vtkSmartPointer<vtkPolyData> lineJoints = GetLineJoints(polyData);
+        AddSelectionHaloActor(CreateUnlitActor(polyData, haloColor, haloLineWidth, haloLineWidth), HaloRenderer,
+                              geometry);
+        if (lineJoints->GetNumberOfVerts() == 0) return;
+        AddSelectionHaloActor(CreateUnlitActor(lineJoints, haloColor, haloLineWidth, haloLineWidth), HaloRenderer,
+                              geometry);
+        AddSelectionHaloActor(CreateUnlitActor(lineJoints, color, lineWidth, lineWidth), GetLayerRenderer(actor),
+                              geometry);
+    }
+
+    // A selected item that is small on the screen glows in the highlight color it is drawn in, the primary or the
+    // secondary one. Points and symbols keep their size on the screen, so they do not glow. A selected part glows
+    // when it is small as a whole, by its edges or by its silhouette
+    void View::AddSelectionGlow(PartActor& actor)
+    {
+        vtkActor* geometry = actor.GetGeometry();
+        bool wholeOnly = actor.IsPartHighlight();
+        if (!SelectionGlowEnabled || actor.IsSymbol()) return;
+        if (!wholeOnly && vtkTrivialProducer::SafeDownCast(geometry->GetMapper()->GetInputAlgorithm()) == nullptr) return;
+        vtkPolyData* polyData = actor.GetPolyData();
+        if (polyData == nullptr || polyData->GetNumberOfCells() == polyData->GetNumberOfVerts()) return;
+        if (actor.GetStyle().use_secondary_highlight_color)
+            SecondarySelectionGlow->Add(polyData, geometry, Highlight.Secondary, wholeOnly);
+        else SelectionGlow->Add(polyData, geometry, Highlight.Primary, wholeOnly);
+    }
+
+    void View::AddSelectionHaloActor(vtkActor* halo, vtkRenderer* renderer, vtkActor* source)
+    {
+        halo->PickableOff();
+        halo->GetMapper()->SetClippingPlanes(source->GetMapper()->GetClippingPlanes());
+        halo->SetPosition(source->GetPosition());
+        halo->SetOrientation(source->GetOrientation());
+        halo->SetScale(source->GetScale());
+        halo->SetUserTransform(source->GetUserTransform());
+        halo->SetVisibility(source->GetVisibility());
+        renderer->AddActor(halo);
+        SelectionHalos.push_back({ halo, renderer, source });
+    }
+
+    void View::ClearSelectionHalos()
+    {
+        for (const SelectionHaloEntry& entry : SelectionHalos) entry.Renderer->RemoveActor(entry.Actor);
+        SelectionHalos.clear();
+        if (SelectionGlow == nullptr) return;
+        SelectionGlow->Clear();
+        SecondarySelectionGlow->Clear();
+    }
+
+    // Before the halo layer is drawn, the halos of the selected lines take the visibility and the position of their
+    // lines
+    void View::OnHaloRendererStart(vtkObject*, unsigned long, void* clientData, void*)
+    {
+        View* view = static_cast<View*>(clientData);
+        for (const SelectionHaloEntry& entry : view->SelectionHalos)
+        {
+            if (entry.Actor->GetVisibility() != entry.Source->GetVisibility())
+                entry.Actor->SetVisibility(entry.Source->GetVisibility());
+            entry.Actor->SetPosition(entry.Source->GetPosition());
+        }
+    }
+
+    // The selection renderer of vtkControl, the layer between the overlay and the widgets (InitializeGeometry), and
+    // over it the layer of the mouse highlight; on the geometry the base layer, where the parts hide it
+    vtkRenderer* View::GetHighlightRenderer(const vtkn_highlight_style& style)
+    {
+        if (style.on_geometry) return Renderer;
+        return style.current != 0 ? MouseHighlightRenderer : SelectionRenderer;
     }
 
     // ApplySelectionFormattingToActor and the property the PickBy* paths set, as the caller computed them
@@ -78,16 +241,53 @@ namespace vtkn
         property->SetLineWidth(static_cast<float>(style.line_width));
         property->SetOpacity(1);
         property->BackfaceCullingOff();
-        if (HasOnlyLinesAndPoints(actor->GetMapper()->GetInput()))
+        vtkDataSet* data = actor->GetMapper()->GetInput();
+        bool linesAndPoints = HasOnlyLinesAndPoints(data);
+        if (linesAndPoints)
         {
             property->SetLighting(false);
             property->SetAmbient(1);
             property->SetDiffuse(0);
             property->SetSpecular(0);
         }
-        vtkRenderer* renderer = style.on_geometry ? Renderer.GetPointer() : GetHighlightRenderer();
+        vtkRenderer* renderer = GetHighlightRenderer(style);
+        if (!linesAndPoints || style.on_geometry)
+        {
+            renderer->AddActor(actor);
+            Highlights.push_back({ actor, renderer, style.current != 0 });
+            return;
+        }
+        // Round points, and a round dot as wide as the lines on every point of a line, which closes the corners
+        // of thick lines and rounds their ends
+        property->RenderPointsAsSpheresOn();
+        DrawPointsAsFlatRoundDots(actor);
         renderer->AddActor(actor);
         Highlights.push_back({ actor, renderer, style.current != 0 });
+        vtkSmartPointer<vtkPolyData> lineJoints = GetLineJoints(data);
+        if (lineJoints->GetNumberOfVerts() > 0)
+        {
+            vtkSmartPointer<vtkActor> joints = CreateUnlitActor(lineJoints, style.color, style.line_width,
+                                                                style.line_width);
+            renderer->AddActor(joints);
+            Highlights.push_back({ joints, renderer, style.current != 0 });
+        }
+        if (style.current != 0) AddHighlightHalo(data, lineJoints, style);
+    }
+
+    // The lines and points of the mouse highlight wider in a pale shade of its color, on the layer under it and over
+    // the selection, which sets them off from faces and selected items of any color
+    void View::AddHighlightHalo(vtkDataSet* data, vtkPolyData* lineJoints, const vtkn_highlight_style& style)
+    {
+        double color[3];
+        GetHaloColor(style.color, color);
+        double lineWidth = style.line_width + HaloWidth;
+        vtkSmartPointer<vtkActor> halo = CreateUnlitActor(data, color, style.point_size + HaloWidth, lineWidth);
+        MouseHighlightHaloRenderer->AddActor(halo);
+        Highlights.push_back({ halo, MouseHighlightHaloRenderer.GetPointer(), true });
+        if (lineJoints->GetNumberOfVerts() == 0) return;
+        vtkSmartPointer<vtkActor> joints = CreateUnlitActor(lineJoints, color, lineWidth, lineWidth);
+        MouseHighlightHaloRenderer->AddActor(joints);
+        Highlights.push_back({ joints, MouseHighlightHaloRenderer.GetPointer(), true });
     }
 
     void View::AddHighlight(const vtkn_mesh& mesh, const vtkn_highlight_style& style)
@@ -140,10 +340,11 @@ namespace vtkn
             property->SetColor(0, 0, 0);
             property->SetLighting(false);
             property->SetLineWidth(1);
-            vtkRenderer* renderer = style.on_geometry ? Renderer.GetPointer() : GetHighlightRenderer();
+            vtkRenderer* renderer = GetHighlightRenderer(style);
             renderer->AddActor(edgesActor);
             Highlights.push_back({ edgesActor, renderer, style.current != 0 });
         }
+        UpdateMouseHighlightLayersDraw();
     }
 
     // GetHighlightActorFromActorName: a copy of the part's model edges, or its silhouette from the current camera
@@ -173,6 +374,7 @@ namespace vtkn
             actor = CreateActor(copy);
         }
         AddHighlightActor(actor, style);
+        UpdateMouseHighlightLayersDraw();
     }
 
     void View::ClearHighlights(bool currentOnly)
@@ -183,5 +385,14 @@ namespace vtkn
             return true;
         });
         Highlights.erase(removed, Highlights.end());
+        UpdateMouseHighlightLayersDraw();
+    }
+
+    // The layers of the mouse highlight are drawn only while they hold a highlight, so that without one they cost
+    // no depth clear and no pass of their own
+    void View::UpdateMouseHighlightLayersDraw()
+    {
+        for (vtkRenderer* renderer : { MouseHighlightHaloRenderer.GetPointer(), MouseHighlightRenderer.GetPointer() })
+            renderer->SetDraw(renderer->GetViewProps()->GetNumberOfItems() > 0 ? 1 : 0);
     }
 }

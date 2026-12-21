@@ -46,7 +46,7 @@ namespace APIs.Python
         void RenumberElements(int startId);
         void MergeCoincidentNodes(MergeCoincidentNodes mergeCoincidentNodes);
         void CreateElementSetFromElementQuality(string name, string elementQualityMetric, string[] partNames,
-                                                bool largerThan, double limit);
+                                                bool largerThan, double limit, ElementShapeEnum elementShapes);
         // Part element types
         PartProperties GetModelPartProperties(string partName);
         PartProperties GetGeometryPartProperties(string partName);
@@ -66,6 +66,7 @@ namespace APIs.Python
         void SetTransparencyForGeometryParts(string[] partNames, byte alpha);
         void RemoveGeometryParts(string[] partNames);
         void CreateAndImportCompoundPart(string[] partNames);
+        void CreateAndImportMergedCompoundPart(string[] partNames);
         void RegenerateCompoundParts(string[] compoundPartNames);
         void SwapPartGeometries(string partName1, string partName2);
         void ConvertShellToSolid(string[] partNames);
@@ -78,6 +79,11 @@ namespace APIs.Python
         // misses a part leaves it as it was without refusing the operation
         Dictionary<string, int> SplitGeometry(GeometryFeature geometryFeature);
         void RenameSplitSubPart(string compoundPartName, string oldSubPartName, string newSubPartName);
+        void MoveShellFacesToSubPart(GeometrySelection geometrySelection, string subPartName);
+        void RenameShellSubPart(string partName, string oldSubPartName, string newSubPartName);
+        void MergeShellSubParts(string partName, string[] subPartNames);
+        // Returns the parts the sub parts became
+        string[] ExtractSubPartsToParts(string[] subPartNames);
         // Returns the sub-part the cells were put under, which the application names when no name is given
         string GroupSplitCells(string compoundPartName, string[] cellNames, string subPartName);
         // Returns the cell the bodies became, or the part when they were all the cells of the compound

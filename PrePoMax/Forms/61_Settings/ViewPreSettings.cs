@@ -38,88 +38,16 @@ namespace PrePoMax.Settings
         }
         //
         [CategoryAttribute("Selection")]
-        [OrderedDisplayName(1, 10, "Primary highlight color")]
-        [DescriptionAttribute("Select the primary highlight color.")]
-        public Color PrimaryHighlightColor
+        [OrderedDisplayName(1, 10, "Glow small selected items")]
+        [DescriptionAttribute("Draw a glow around the selected items that are small on the screen.")]
+        public bool GlowSmallSelectedItems
         {
-            get { return _preSettings.PrimaryHighlightColor; }
-            set { _preSettings.PrimaryHighlightColor = value; }
-        }
-        //
-        [CategoryAttribute("Selection")]
-        [OrderedDisplayName(2, 10, "Secondary highlight color")]
-        [DescriptionAttribute("Select the secondary highlight color.")]
-        public Color SecondaryHighlightColor
-        {
-            get { return _preSettings.SecondaryHighlightColor; }
-            set { _preSettings.SecondaryHighlightColor = value; }
-        }
-        //
-        [CategoryAttribute("Selection")]
-        [OrderedDisplayName(4, 10, "Splitting tool color")]
-        [DescriptionAttribute("Select the color of the geometry splitting tool and of the points it takes.")]
-        public Color SplitToolSymbolColor
-        {
-            get { return _preSettings.SplitToolSymbolColor; }
-            set { _preSettings.SplitToolSymbolColor = value; }
-        }
-        //
-        [CategoryAttribute("Selection")]
-        [OrderedDisplayName(3, 10, "Mouse highlight color")]
-        [DescriptionAttribute("Select the mouse highlight color.")]
-        public Color MouseHighlightColor
-        {
-            get { return _preSettings.MouseHighlightColor; }
-            set { _preSettings.MouseHighlightColor = value; }
+            get { return _preSettings.GlowSmallSelectedItems; }
+            set { _preSettings.GlowSmallSelectedItems = value; }
         }
         //
         [CategoryAttribute("Symbols")]
-        [OrderedDisplayName(0, 10, "Constraint color")]
-        [DescriptionAttribute("Select the constraint symbol color.")]
-        public Color ConstraintSymbolColor
-        {
-            get { return _preSettings.ConstraintSymbolColor; }
-            set { _preSettings.ConstraintSymbolColor = value; }
-        }
-        //
-        [CategoryAttribute("Symbols")]
-        [OrderedDisplayName(1, 10, "Initial condition color")]
-        [DescriptionAttribute("Select the initial condition symbol color.")]
-        public Color InitialConditionSymbolColor
-        {
-            get { return _preSettings.InitialConditionSymbolColor; }
-            set { _preSettings.InitialConditionSymbolColor = value; }
-        }
-        //
-        [CategoryAttribute("Symbols")]
-        [OrderedDisplayName(2, 10, "Boundary condition color")]
-        [DescriptionAttribute("Select the boundary condition symbol color.")]
-        public Color BoundaryConditionSymbolColor
-        {
-            get { return _preSettings.BoundaryConditionSymbolColor; }
-            set { _preSettings.BoundaryConditionSymbolColor = value; }
-        }
-        //
-        [CategoryAttribute("Symbols")]
-        [OrderedDisplayName(3, 10, "Load color")]
-        [DescriptionAttribute("Select the load symbol color.")]
-        public Color LoadSymbolColor
-        {
-            get { return _preSettings.LoadSymbolColor; }
-            set { _preSettings.LoadSymbolColor = value; }
-        }
-        //
-        [CategoryAttribute("Symbols")]
-        [OrderedDisplayName(4, 10, "Defined field color")]
-        [DescriptionAttribute("Select the fefined field symbol color.")]
-        public Color DefinedFieldSymbolColor
-        {
-            get { return _preSettings.DefinedFieldSymbolColor; }
-            set { _preSettings.DefinedFieldSymbolColor = value; }
-        }
-        //
-        [CategoryAttribute("Symbols")]
-        [OrderedDisplayName(5, 10, "Symbol size")]
+        [OrderedDisplayName(0, 10, "Symbol size")]
         [DescriptionAttribute("Select the symbol size.")]
         [TypeConverter(typeof(StringLengthPixelConverter))]
         public int SymbolSize
@@ -129,7 +57,7 @@ namespace PrePoMax.Settings
         }
         //
         [CategoryAttribute("Symbols")]
-        [OrderedDisplayName(6, 10, "Node symbol size")]
+        [OrderedDisplayName(1, 10, "Node symbol size")]
         [DescriptionAttribute("Select the node symbol size.")]
         [TypeConverter(typeof(CaeGlobals.StringLengthPixelConverter))]
         public int NodeSymbolSize
@@ -139,30 +67,12 @@ namespace PrePoMax.Settings
         }
         //
         [CategoryAttribute("Symbols")]
-        [OrderedDisplayName(7, 10, "Draw symbol edges")]
+        [OrderedDisplayName(2, 10, "Draw symbol edges")]
         [DescriptionAttribute("Draw symbol edges.")]
         public bool DrawSymbolEdges
         {
             get { return _preSettings.DrawSymbolEdges; }
             set { _preSettings.DrawSymbolEdges = value; }
-        }
-        //
-        [CategoryAttribute("Color bar")]
-        [OrderedDisplayName(0, 10, "Background type")]
-        [DescriptionAttribute("Select the background type.")]
-        public AnnotationBackgroundType ColorBarBackgroundType
-        {
-            get { return _preSettings.ColorBarBackgroundType; }
-            set { _preSettings.ColorBarBackgroundType = value; }
-        }
-        //
-        [CategoryAttribute("Color bar")]
-        [OrderedDisplayName(1, 10, "Draw a border rectangle")]
-        [DescriptionAttribute("Draw a border rectangle around the legend.")]
-        public bool ColorBarDrawBorder
-        {
-            get { return _preSettings.ColorBarDrawBorder; }
-            set { _preSettings.ColorBarDrawBorder = value; }
         }
 
 
@@ -172,6 +82,7 @@ namespace PrePoMax.Settings
             _preSettings = preSettings;
             _dctd = ProviderInstaller.Install(this);
             // Now lets display Yes/No instead of True/False
+            _dctd.RenameBooleanPropertyToYesNo(nameof(GlowSmallSelectedItems));
             _dctd.RenameBooleanPropertyToYesNo(nameof(DrawSymbolEdges));
         }
 

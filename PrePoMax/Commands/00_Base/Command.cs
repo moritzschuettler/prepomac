@@ -80,7 +80,7 @@ namespace PrePoMax.Commands
         }
         public string GetDateTime()
         {
-            return _dateCreated.ToString("MM/dd/yy HH:mm:ss");
+            return _dateCreated.ToString(Globals.DateTimeFormat, Globals.DateTimeFormatProvider);
         }
         public virtual string GetCommandString()
         {
@@ -92,7 +92,7 @@ namespace PrePoMax.Commands
         }
         public string GetBaseCommandString()
         {
-            return _dateCreated.ToString("MM/dd/yy HH:mm:ss") + "   " + _name + ": ";
+            return GetDateTime() + "   " + _name + ": ";
         }
         protected string GetArrayAsString(string[] array)
         {

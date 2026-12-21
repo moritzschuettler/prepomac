@@ -65,6 +65,25 @@ namespace vtkControl.Native
             }
             return names;
         }
+        // The name of the shown symbol actor under the point or closest to it within the selection distance, null
+        // when there is none
+        public string PickSymbol(int x, int y, int selectionDistance)
+        {
+            IntPtr handle = Handle();
+            byte[] name = new byte[256];
+            int required;
+            VtkNativeStatus status = VtkNativeMethods.vtkn_view_pick_symbol(handle, x, y, selectionDistance, name,
+                                                                           name.Length, out required);
+            if (status == VtkNativeStatus.BufferTooSmall)
+            {
+                name = new byte[required];
+                status = VtkNativeMethods.vtkn_view_pick_symbol(handle, x, y, selectionDistance, name, name.Length,
+                                                               out required);
+            }
+            VtkNativeLibrary.Check(status);
+            if (required <= 1) return null;
+            return Encoding.UTF8.GetString(name, 0, required - 1);
+        }
         public void SetSectionViewPickMode(bool partSelection, bool nodeOrElementSelection)
         {
             VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_set_section_view_pick_mode(Handle(), partSelection ? 1 : 0,

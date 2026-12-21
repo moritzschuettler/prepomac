@@ -10,14 +10,17 @@
 #
 #  - submap_loop_start.brep: six planar shapes in the plane y = 0, each made five times, one part each, its curves
 #    listed from vertex 0, 1 and 2 of its loop forward and from vertex 0 and 1 backward: shape s, variant v at
-#    x = 150 (5 s + v). The shapes: the half disc of r 20 with one corner rounded by r 5 (submapped and a lens face of
-#    one corner), an L of legs 40 and 15 wide with its inner corner rounded by r 5 (submapped), the rectangle 60 x 30
+#    x = 150 (5 s + v). The shapes: the half disc of r 20 with one corner rounded by r 5 (a lens face of one corner,
+#    not submapped, its submapped grid uneven), an L of legs 40 and 15 wide with its inner corner rounded by r 5 (submapped), the rectangle 60 x 30
 #    with its corners rounded by r 5 (submapped and a lens face of no corner), the L with its outer corner rounded by
 #    r 10 (submapped), the tombstone 20 x 60 (submapped and a lens face of two corners) and the rectangle
 #    50 x 30 with two adjacent corners chamfered by 8 (submapped, its two chamfers tied among six alternatives).
 #  - Detection: the five variants of a shape are all submapped or all not, with the same logical directions from the
 #    same vertex, and the same lens faces, from the same vertex.
-#  - Meshing at the element sizes 5 and 3.5 under Simple and QuadDominant: the five variants of a shape give the same
+#  - Meshing at the element sizes 5 and 3.5 under Simple and QuadDominant, without a boundary layer and with that of a
+#    new item ('Irregular', which lays the rounded rectangle at 3.5 inside rows all round, 306 quads; its rows read
+#    the elements turned one way round whatever the way the loop is listed, before which the variants listed forward
+#    got a worst scaled Jacobian of 0.8020 and those listed backward 0.8058): the five variants of a shape give the same
 #    numbers of quads and triangles, the same inner nodes without four quads, the same worst scaled Jacobian, measured
 #    in space against the normals of the mesh, within 1E-6, and the same messages. Before this check the detection
 #    of the half disc differed between its variants, the L with the inner fillet and the half disc (a lens grid) were
@@ -40,12 +43,14 @@ from System.Windows.Forms import Application
 
 SIZES = [5.0, 3.5]
 RECOMBINATIONS = ["Simple", "QuadDominant"]
+# The boundary layers: none, and that of a new item
+BOUNDARY_LAYERS = ["None", None]
 SPACING = 150.0
 TRANSFINITE_ANGLE = 135.0
 SHAPES = ["half disc one fillet", "L inner fillet", "rounded rectangle", "L outer fillet", "tombstone",
           "chamfered rectangle"]
 NUMBER_OF_VARIANTS = 5
-SUBMAPPED = SHAPES
+SUBMAPPED = [shape for shape in SHAPES if shape != "half disc one fillet"]
 LENSES = {"half disc one fillet": 1, "rounded rectangle": 0, "tombstone": 2}
 TOLERANCE = 1E-6
 
@@ -107,19 +112,20 @@ def output_messages(part_name):
     check(len(starts) > 0, "the output window does not show the meshing of " + part_name)
     result = []
     for line in lines[starts[-1]:]:
-        for marker in ("Lens mapping:", "Transfinite:", "Submapping:", "Quad-dominant meshing:"):
+        for marker in ("Lens mapping:", "Transfinite:", "Submapping:", "Quad-dominant meshing:", "Boundary rows:"):
             if marker in line:
                 result.append(line[line.index(marker):].replace(" of " + part_name, ""))
     return result
 
 
-def mesh(part, recombine, size):
+def mesh(part, recombine, size, layer):
     items = pmx.model.mesh.setup_items
     items.add_meshing_parameters("PyTest_Loop_Size",
                                  pmx.create.selection_by_ids('geometry', 'parts', 'parts', [part.id]),
                                  relative_size=False, max_size=size, min_size=size / 10)
+    arguments = {} if layer is None else {"boundary_layer": layer}
     items.add_shell_gmsh("PyTest_Loop", pmx.create.selection_by_ids('geometry', 'geometry', 'parts', [part.id]),
-                         algorithm_recombine=recombine)
+                         algorithm_recombine=recombine, **arguments)
     try:
         report = pmx.model.mesh.generate(part.name)
     finally:
@@ -223,30 +229,34 @@ def check_detection(parts):
 
 
 def check_meshes(parts):
-    """The variants of a shape are meshed alike at every size and recombination."""
+    """The variants of a shape are meshed alike at every size, recombination and boundary layer."""
     rows = []
-    for size in SIZES:
-        for recombine in RECOMBINATIONS:
-            for shape in SHAPES:
-                results = []
-                for v in range(NUMBER_OF_VARIANTS):
-                    part = parts[(shape, v)]
-                    mesh(part, recombine, size)
-                    face = FaceMesh(part.name)
-                    quads = sum(1 for element in face.elements if len(element) == 4)
-                    results.append((quads, len(face.elements) - quads, irregular_inner_valences(face.elements),
-                                    min_scaled_jacobian(face), output_messages(part.name)))
-                quads, triangles, irregular, worst, messages = results[0]
-                rows.append((shape, size, recombine, quads, triangles, len(irregular), round(worst, 4), len(messages)))
-                for v in range(1, NUMBER_OF_VARIANTS):
-                    other = results[v]
-                    same = other[0] == quads and other[1] == triangles and other[2] == irregular and \
-                           abs(other[3] - worst) <= TOLERANCE and other[4] == messages
-                    check(same, "variant " + str(v) + " of the " + shape + " at size " + str(size) + " with " +
-                          recombine + " is meshed as " + str(other[:4]) + " " + str(other[4]) + ", variant 0 as " +
-                          str(results[0][:4]) + " " + str(messages))
-                check(worst > 0, "the " + shape + " at size " + str(size) + " with " + recombine + " folds")
-    print("shape | size | recombination | quads | triangles | irregular inner nodes | worst SJ | messages")
+    for layer in BOUNDARY_LAYERS:
+        for size in SIZES:
+            for recombine in RECOMBINATIONS:
+                for shape in SHAPES:
+                    results = []
+                    for v in range(NUMBER_OF_VARIANTS):
+                        part = parts[(shape, v)]
+                        mesh(part, recombine, size, layer)
+                        face = FaceMesh(part.name)
+                        quads = sum(1 for element in face.elements if len(element) == 4)
+                        results.append((quads, len(face.elements) - quads, irregular_inner_valences(face.elements),
+                                        min_scaled_jacobian(face), output_messages(part.name)))
+                    quads, triangles, irregular, worst, messages = results[0]
+                    rows.append((shape, size, recombine, layer or "default", quads, triangles, len(irregular),
+                                 round(worst, 4), len(messages)))
+                    case = "the " + shape + " at size " + str(size) + " with " + recombine + " and the boundary " + \
+                           "layer " + str(layer or "of a new item")
+                    for v in range(1, NUMBER_OF_VARIANTS):
+                        other = results[v]
+                        same = other[0] == quads and other[1] == triangles and other[2] == irregular and \
+                               abs(other[3] - worst) <= TOLERANCE and other[4] == messages
+                        check(same, "variant " + str(v) + " of " + case + " is meshed as " + str(other[:4]) + " " +
+                              str(other[4]) + ", variant 0 as " + str(results[0][:4]) + " " + str(messages))
+                    check(worst > 0, case + " folds")
+    print("shape | size | recombination | boundary layer | quads | triangles | irregular inner nodes | worst SJ | "
+          "messages")
     for row in rows:
         print(" | ".join(str(value) for value in row))
 

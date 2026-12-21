@@ -144,20 +144,40 @@ namespace CaeMesh
             }
             grid[0] = sourceOrder.Select(i => firstTags[i]).ToArray();
             grid[m] = targetOrder.Select(i => secondTags[i]).ToArray();
+            bool unequal = n != secondTags.Count;
+            bool fineFirst = n > secondTags.Count;
+            int fineLevel = (m - 1) / 2;
+            bool[] bowed = unequal ? GmshRingTransition.GetTripleCentres(GmshRingTransition.GetGroupStarts(
+                Math.Max(n, secondTags.Count), Math.Min(n, secondTags.Count))) : null;
             for (int j = 1; j < m; j++)
             {
                 double s = seamLength[j] / seamLength[m];
-                grid[j] = new IntPtr[n];
+                int level = fineFirst ? j : m - j;
+                bool useFirst = (level <= fineLevel) == fineFirst;
+                int rowSize = unequal && !useFirst ? secondTags.Count : n;
+                grid[j] = new IntPtr[rowSize];
                 grid[j][0] = seamTags[j];
-                for (int i = 1; i < n; i++)
+                for (int i = 1; i < rowSize; i++)
                 {
-                    int si = sourceOrder[i];
-                    int ti = targetOrder[i];
-                    double w = sourceW[si] + (targetW[ti] - sourceW[si]) * s;
                     double[] uv = new double[2];
-                    uv[p] = Wrap(seamUv[j][p] + w, min[p], period);
-                    uv[a] = seamUv[j][a] + (sourceUv[si][a] - seamUv[0][a]) * (1 - s) +
-                            (targetUv[ti][a] - seamUv[m][a]) * s;
+                    if (unequal)
+                    {
+                        double w = useFirst ? sourceW[sourceOrder[i]] : targetW[targetOrder[i]];
+                        uv[p] = Wrap(seamUv[j][p] + w, min[p], period);
+                        uv[a] = seamUv[j][a];
+                        // Pull the middle of a triple toward the fine rim to open the corner of its closing quad.
+                        if (level == fineLevel && bowed[i])
+                            uv[a] += 0.75 * (seamUv[fineFirst ? j - 1 : j + 1][a] - uv[a]);
+                    }
+                    else
+                    {
+                        int si = sourceOrder[i];
+                        int ti = targetOrder[i];
+                        double w = sourceW[si] + (targetW[ti] - sourceW[si]) * s;
+                        uv[p] = Wrap(seamUv[j][p] + w, min[p], period);
+                        uv[a] = seamUv[j][a] + (sourceUv[si][a] - seamUv[0][a]) * (1 - s) +
+                                (targetUv[ti][a] - seamUv[m][a]) * s;
+                    }
                     double[] coor;
                     Gmsh.Model.GetValue(2, surfaceId, uv, out coor);
                     grid[j][i] = new IntPtr(++nodeTag);
@@ -177,8 +197,11 @@ namespace CaeMesh
             for (int i = 0; i < n; i++)
             {
                 tagXyz[firstTags[i]] = firstXyz[i];
-                tagXyz[secondTags[i]] = secondXyz[i];
                 tagUv[firstTags[i]] = sourceUv[i];
+            }
+            for (int i = 0; i < secondTags.Count; i++)
+            {
+                tagXyz[secondTags[i]] = secondXyz[i];
                 tagUv[secondTags[i]] = targetUv[i];
             }
             for (int i = 0; i < newTags.Count; i++)
@@ -194,11 +217,27 @@ namespace CaeMesh
         public static IntPtr[] GetQuadNodeTags(IntPtr[][] grid)
         {
             int m = grid.Length - 1;
-            int n = grid[0].Length;
-            IntPtr[] quadNodeTags = new IntPtr[4 * m * n];
+            int numOfQuads = 0;
+            for (int j = 0; j < m; j++) numOfQuads += (grid[j].Length + grid[j + 1].Length) / 2;
+            IntPtr[] quadNodeTags = new IntPtr[4 * numOfQuads];
             int count = 0;
             for (int j = 0; j < m; j++)
             {
+                int n = grid[j].Length;
+                if (n != grid[j + 1].Length)
+                {
+                    bool reverse = n < grid[j + 1].Length;
+                    IntPtr[] fine = reverse ? grid[j + 1] : grid[j];
+                    IntPtr[] coarse = reverse ? grid[j] : grid[j + 1];
+                    int[] starts = GmshRingTransition.GetGroupStarts(fine.Length, coarse.Length);
+                    foreach (var quad in GmshRingTransition.JoinTransition(fine, coarse, starts))
+                    {
+                        if (reverse) Array.Reverse(quad);
+                        quad.CopyTo(quadNodeTags, count);
+                        count += 4;
+                    }
+                    continue;
+                }
                 for (int i = 0; i < n; i++)
                 {
                     quadNodeTags[count++] = grid[j][i];

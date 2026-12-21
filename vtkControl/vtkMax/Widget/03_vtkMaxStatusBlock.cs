@@ -30,6 +30,9 @@ namespace vtkControl
         private int _stepNumber;
         private int _incrementNumber;
         private int _nodalDiameter;
+        private string _dateFormat;
+        private string _timeFormat;
+        private IFormatProvider _dateTimeFormatProvider;
         private string[] _lines;
 
 
@@ -68,6 +71,9 @@ namespace vtkControl
             _fieldType = vtkMaxFieldDataType.Static;
             _nodalDiameter = -1;
             _animationType = vtkMaxAnimationType.ScaleFactor;
+            _dateFormat = "yyyy-MM-dd";
+            _timeFormat = "HH:mm:ss";
+            _dateTimeFormatProvider = System.Globalization.CultureInfo.InvariantCulture;
             _mirrorText = false;
         }
 
@@ -75,8 +81,6 @@ namespace vtkControl
         // Private methods
         private void SetText()
         {
-            string sysUIFormat = System.Globalization.CultureInfo.CurrentUICulture.DateTimeFormat.ShortDatePattern;
-            //
             string line1 = null;
             string line2 = null;
             string line3fix = null;
@@ -84,7 +88,8 @@ namespace vtkControl
             string line4 = null;
             //
             line1 = "Name: " + _name + "   ";
-            line1 += "Date: " + _dateTime.ToString(sysUIFormat) + "   Time: " + _dateTime.ToString("HH:mm:ss");
+            line1 += "Date: " + _dateTime.ToString(_dateFormat, _dateTimeFormatProvider) +
+                     "   Time: " + _dateTime.ToString(_timeFormat, _dateTimeFormatProvider);
             //
             if (_fieldType == vtkMaxFieldDataType.Static)
             {
@@ -143,6 +148,13 @@ namespace vtkControl
             //
             _lines = new string[] { line1, line2, line3fix, line3factor, line4 ?? "" };
             _nativeMirror?.SetStatusLines(_lines[0], _lines[1], _lines[2], _lines[3], _lines[4]);
+        }
+        public void SetDateTimeFormat(string dateFormat, string timeFormat, IFormatProvider formatProvider)
+        {
+            _dateFormat = dateFormat;
+            _timeFormat = timeFormat;
+            _dateTimeFormatProvider = formatProvider;
+            SetText();
         }
         protected override void CopyStateToNativeMirror(VtkNativeWidget nativeMirror)
         {

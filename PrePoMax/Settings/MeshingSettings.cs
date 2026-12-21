@@ -32,6 +32,14 @@ namespace PrePoMax
         [PmxKey(0)] private MeshingParameters _meshingParameters;
         [PmxKey(1)] private int _parallelMeshingThreads;
         [PmxKey(2)] private int _mesherTimeLimit;
+        // CAD tessellation
+        [PmxKey(3)] private bool _linearDeflectionRelative;
+        [PmxKey(4)] private double _linearDeflection;
+        [PmxKey(5)] private double _angularDeflectionDeg;
+        // Mesh edge angle
+        [PmxKey(6)] private double _edgeAngle;
+        // CAD periodic surface split of older files when their history is regenerated
+        [PmxKey(7)] private int _numOfSplitFaces;
 
 
         // Properties                                                                                                               
@@ -50,6 +58,52 @@ namespace PrePoMax
         {
             get { return _mesherTimeLimit; }
             set { _mesherTimeLimit = Math.Min(MaxMesherTimeLimit, Math.Max(MinMesherTimeLimit, value)); }
+        }
+        public bool LinearDeflectionRelative
+        {
+            get { return _linearDeflectionRelative; }
+            set { _linearDeflectionRelative = value; }
+        }
+        public double LinearDeflection
+        {
+            get { return _linearDeflection; }
+            set
+            {
+                _linearDeflection = value;
+                if (_linearDeflection < 0) _linearDeflection = 0;
+            }
+        }
+        public double AngularDeflectionRad
+        {
+            get { return Math.Round(_angularDeflectionDeg * Math.PI / 180, 2); }
+        }
+        public double AngularDeflectionDeg
+        {
+            get { return _angularDeflectionDeg; }
+            set
+            {
+                _angularDeflectionDeg = value;
+                if (_angularDeflectionDeg < 0) _angularDeflectionDeg = 0;
+            }
+        }
+        public double EdgeAngle
+        {
+            get { return _edgeAngle; }
+            set
+            {
+                _edgeAngle = value;
+                if (_edgeAngle < 0) _edgeAngle = 0;
+                else if (_edgeAngle > 90) _edgeAngle = 90;
+            }
+        }
+        public int NumOfSplitFaces
+        {
+            get { return _numOfSplitFaces; }
+            set
+            {
+                _numOfSplitFaces = value;
+                if (_numOfSplitFaces < 1) _numOfSplitFaces = 1;
+            }
         }
 
 
@@ -78,6 +132,11 @@ namespace PrePoMax
             else _meshingParameters.Reset();
             _parallelMeshingThreads = 1;
             _mesherTimeLimit = DefaultMesherTimeLimit;
+            _linearDeflectionRelative = true;
+            _linearDeflection = 0.01;
+            _angularDeflectionDeg = 15;
+            _edgeAngle = 30;
+            _numOfSplitFaces = 2;
         }
     }
 }

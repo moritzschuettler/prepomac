@@ -54,7 +54,9 @@ namespace PrePoMax.LegacyImport
                 { "CaeMesh.ExtrudeMesh", "CaeMesh.SweepMesh, CaeMesh" },
                 // The lamina material of the composites modeler of Yvan Blanchard
                 { "CaeModel.Lamina", "CaeModel.ElasticLamina, CaeModel" },
-                { "CaeModel.EngineeringConstants", "CaeModel.ElasticEngineeringConstants, CaeModel" }
+                { "CaeModel.EngineeringConstants", "CaeModel.ElasticEngineeringConstants, CaeModel" },
+                // The hyperelastic material of the same modeler, now a name of a PrePoMax property with other data
+                { "CaeModel.Hyperelastic", "CaeModel.HyperelasticMooneyRivlin, CaeModel" }
             };
         }
         public override Type BindToType(string assemblyName, string typeName)

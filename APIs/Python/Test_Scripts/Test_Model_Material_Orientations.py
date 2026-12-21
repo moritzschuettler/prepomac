@@ -2,7 +2,8 @@
 #The PrePoMax object is available as 'pmx'
 #
 #Checks the material orientations of shell elements: the API, the axes written to the solver input for a flat
-#plate, an inclined plate and a cylinder, the grouping of elements whose axes agree, and the refusals.
+#plate, an inclined plate and a cylinder, the grouping of elements whose axes agree, the same orientation written
+#for a membrane section, and the refusals.
 #
 #  PrePoMax.com -f composite_shells.inp -u MM_TON_S_C --script Test_Model_Material_Orientations.py -g No -x Yes -w <dir>
 #
@@ -59,7 +60,7 @@ def close(u, v, tolerance=1e-6):
     return all(abs(a - b) <= tolerance for a, b in zip(u, v))
 
 
-def read_deck():
+def read_deck(section_keyword="*shell section"):
     """Exports the solver input and returns {section elset: (orientation axes or None, element ids)}."""
     export_file = os.path.join(tempfile.gettempdir(), "pytest_material_orientations.inp")
     if os.path.isfile(export_file):
@@ -89,7 +90,7 @@ def read_deck():
         if lower.startswith("*orientation"):
             values = [float(v) for v in lines[i + 1].split(",")]
             orientations[parameters(line)["name"].lower()] = (values[:3], values[3:])
-        if lower.startswith("*shell section"):
+        if lower.startswith(section_keyword):
             p = parameters(line)
             sections[p["elset"].lower()] = p.get("orientation")
         i += 1
@@ -219,11 +220,35 @@ def test_deck():
     orientations.activate([PREFIX + "Cylinder"])
 
 
+def test_membrane():
+    # A membrane section is oriented the way a shell section is: CalculiX takes ORIENTATION on *MEMBRANE SECTION
+    orientations = pmx.model.material_orientations
+    sections = pmx.model.sections
+    shell = section_groups(read_deck(), PREFIX + "INCLINED")
+    sections.remove([PREFIX + "INCLINED"])
+    sections.add_membrane(PREFIX + "INCLINED", PREFIX + "Ply", region("INCLINED"), thickness=1)
+    check(len(section_groups(read_deck(), PREFIX + "INCLINED")) == 0, "the membrane must not be written as a shell")
+    membrane = section_groups(read_deck("*membrane section"), PREFIX + "INCLINED")
+    check(len(membrane) == 1, "an oriented membrane must be one orientation group: " + str(membrane))
+    axes, ids = list(membrane.values())[0]
+    shell_axes, shell_ids = list(shell.values())[0]
+    check(axes is not None and close(axes[0], shell_axes[0]) and close(axes[1], shell_axes[1]),
+          "the membrane axes are " + str(axes) + ", not those of the shell " + str(shell_axes))
+    check(ids == shell_ids and len(ids) == 8, "the membrane group must hold the 8 elements: " + str(ids))
+    # Without an active orientation the membrane is written on its own region
+    orientations.deactivate([PREFIX + "Inclined"])
+    deck = read_deck("*membrane section")
+    check(len(section_groups(deck, PREFIX + "INCLINED")) == 0 and "inclined" in deck and deck["inclined"][0] is None,
+          "a membrane without an active orientation must be written on its own region without one: " + str(deck))
+    orientations.activate([PREFIX + "Inclined"])
+
+
 def main():
     check(pmx.model.is_open(), "a model must be open")
     build()
     test_api()
     test_deck()
+    test_membrane()
     clean(pmx.model.material_orientations)
     clean(pmx.model.sections)
     clean(pmx.model.materials)

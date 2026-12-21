@@ -130,11 +130,13 @@ namespace APIs.Python
         }
 
         [PythonAPI("Creates an elastic material property. Give the two values for a constant property, " +
-                   "or a list of [youngs_modulus, poissons_ratio, temperature] rows; poissons_ratio is " +
+                   "or a list of [youngs_modulus, poissons_ratio, temperature] rows with strictly increasing " +
+                   "temperatures; poissons_ratio is " +
                    "required with a single youngs_modulus. Any value of this and of every other material " +
                    "property maker may also be an equation string, such as '=E_steel', which the property keeps " +
                    "as an expression, as the dialog does. The values are checked as the dialog checks them, and " +
-                   "a value the model refuses is refused naming the argument.",
+                   "a value the model refuses is refused naming the argument. poissons_ratio must be larger " +
+                   "than -1 and smaller than 0.5.",
                    Arguments = "youngs_modulus: float or list[list[float]], poissons_ratio: float = None",
                    Returns = "MaterialProperty", Example = "pmx.create.elastic(210000, 0.3)")]
         public MaterialPropertyAPI elastic(object youngs_modulus, object poissons_ratio = null)
@@ -143,7 +145,8 @@ namespace APIs.Python
         }
 
         [PythonAPI("Creates a density material property. Give one value, or a list of " +
-                   "[density, temperature] rows. Any value may be an equation string.",
+                   "[density, temperature] rows with strictly increasing temperatures. Any value may be an " +
+                   "equation string.",
                    Arguments = "density: float or list[list[float]]",
                    Returns = "MaterialProperty")]
         public MaterialPropertyAPI density(object density)
@@ -151,8 +154,8 @@ namespace APIs.Python
             return new MaterialPropertyAPI(MaterialPropertyFactory.CreateDensity(density));
         }
 
-        [PythonAPI("Creates a combined elastic and density material property. Any value may be an equation " +
-                   "string.",
+        [PythonAPI("Creates a combined elastic and density material property. poissons_ratio must be larger " +
+                   "than -1 and smaller than 0.5. Any value may be an equation string.",
                    Arguments = "youngs_modulus: float, poissons_ratio: float, density: float",
                    Returns = "MaterialProperty")]
         public MaterialPropertyAPI elastic_with_density(object youngs_modulus, object poissons_ratio, object density)
@@ -178,6 +181,26 @@ namespace APIs.Python
         public MaterialPropertyAPI elastic_lamina(object constants)
         {
             return new MaterialPropertyAPI(MaterialPropertyFactory.CreateElasticLamina(constants));
+        }
+
+        [PythonAPI("Creates a hyperelastic material property, which replaces the elastic one and cannot be " +
+                   "combined with plastic. Possible model values are NeoHooke, MooneyRivlin, Yeoh, ArrudaBoyce, " +
+                   "Ogden, Polynomial and ReducedPolynomial; order (1, 2 or 3) is taken by Ogden, Polynomial and " +
+                   "ReducedPolynomial and defaults to 1. Every row of coefficients is the constants of the model " +
+                   "followed by the temperature: NeoHooke [C10, D1], MooneyRivlin [C10, C01, D1], Yeoh [C10, C20, " +
+                   "C30, D1, D2, D3], ArrudaBoyce [mu, lambda_m, D1], Ogden [mu1, alpha1, ..., D1, ...], " +
+                   "Polynomial N=1 [C10, C01, D1], N=2 [C10, C01, C20, C11, C02, D1, D2], N=3 [C10, C01, C20, " +
+                   "C11, C02, C30, C21, C12, C03, D1, D2, D3], ReducedPolynomial [C10, ..., D1, ...]. The moduli " +
+                   "are pressures and the compressibilities D are 1/pressure. A D1 of 0 is replaced by the solver " +
+                   "with 0.1 over the initial shear modulus, the one of an initial Poisson's ratio of about 0.475, " +
+                   "and a D2 or D3 of 0 with its square or cube. Any value may be an equation string.",
+                   Arguments = "model: str, coefficients: list[list[float]], order: int = None",
+                   Returns = "MaterialProperty",
+                   Example = "pmx.create.hyperelastic('MooneyRivlin', [[0.4, 0.1, 0.02, 0]])")]
+        public MaterialPropertyAPI hyperelastic(object model, object coefficients, object order = null)
+        {
+            string modelText = PythonValueConverter.ToText(model, "model", false);
+            return new MaterialPropertyAPI(MaterialPropertyFactory.CreateHyperelastic(modelText, coefficients, order));
         }
 
         [PythonAPI("Creates a plastic material property. Every row is [stress, strain, temperature]. " +
@@ -224,7 +247,8 @@ namespace APIs.Python
         }
 
         [PythonAPI("Creates a specific heat material property. Give one value, or a list of " +
-                   "[specific_heat, temperature] rows. Any value may be an equation string.",
+                   "[specific_heat, temperature] rows with strictly increasing temperatures. Any value may be " +
+                   "an equation string.",
                    Arguments = "specific_heat: float or list[list[float]]",
                    Returns = "MaterialProperty")]
         public MaterialPropertyAPI specific_heat(object specific_heat)
@@ -233,7 +257,8 @@ namespace APIs.Python
         }
 
         [PythonAPI("Creates a thermal conductivity material property. Give one value, or a list of " +
-                   "[conductivity, temperature] rows. Any value may be an equation string.",
+                   "[conductivity, temperature] rows with strictly increasing temperatures. Any value may be " +
+                   "an equation string.",
                    Arguments = "thermal_conductivity: float or list[list[float]]", Returns = "MaterialProperty")]
         public MaterialPropertyAPI thermal_conductivity(object thermal_conductivity)
         {
@@ -241,7 +266,8 @@ namespace APIs.Python
         }
 
         [PythonAPI("Creates a thermal expansion material property. Give one value, or a list of " +
-                   "[expansion, temperature] rows. The zero temperature is the temperature the expansion " +
+                   "[expansion, temperature] rows with strictly increasing temperatures. The zero " +
+                   "temperature is the temperature the expansion " +
                    "starts from and defaults to 20 in model units. Any value may be an equation string.",
                    Arguments = "thermal_expansion: float or list[list[float]], " +
                                "zero_temperature: float = None",
@@ -297,12 +323,16 @@ namespace APIs.Python
 
         [PythonAPI("Names an existing region of the model, so that a model item can point at it instead of " +
                    "carrying its own selection. Possible region_type values are NodeSetName, ElementSetName, " +
-                   "SurfaceName, ReferencePointName, PartName and MassSection. A MassSection region names a " +
-                   "point mass or distributed mass section and is used by the gravity and the centrifugal " +
-                   "load. Any other region type is refused, because no named region of the model carries it.",
-                   Arguments = "region_type: str, name: str", Returns = "Region",
+                   "SurfaceName, ReferencePointName, PartName, MassSection and WholeModel. A MassSection region " +
+                   "names a point mass or distributed mass section and is used by the gravity and the " +
+                   "centrifugal load. A WholeModel region takes no name and is used by the gravity load, the " +
+                   "centrifugal load and the body force: it acts on every active part, a part without a density " +
+                   "included so that the solver reports it, and for the gravity and the centrifugal load also on " +
+                   "every mass section, resolved again whenever the solver input is written. Any other region " +
+                   "type is refused, because no named region of the model carries it.",
+                   Arguments = "region_type: str, name: str = None", Returns = "Region",
                    Example = "pmx.create.region('NodeSetName', 'Bottom')")]
-        public RegionAPI region(object region_type, object name)
+        public RegionAPI region(object region_type, object name = null)
         {
             string regionType = PythonValueConverter.ToText(region_type, "region_type", false);
             string nameText = PythonValueConverter.ToText(name, "name", true);
@@ -311,8 +341,15 @@ namespace APIs.Python
                                                                                           possibleNames);
             if (System.Array.IndexOf(RegionAPI.NamedRegionTypes, parsedRegionType) < 0)
                 throw new PythonAPIException("The argument 'region_type' must be NodeSetName, ElementSetName, " +
-                                             "SurfaceName, ReferencePointName, PartName or MassSection, not " +
-                                             parsedRegionType + ".");
+                                             "SurfaceName, ReferencePointName, PartName, MassSection or " +
+                                             "WholeModel, not " + parsedRegionType + ".");
+            if (parsedRegionType == RegionTypeEnum.WholeModel)
+            {
+                if (nameText != null)
+                    throw new PythonAPIException("A WholeModel region takes no name, but the argument 'name' was " +
+                                                 "given.");
+                return new RegionAPI(parsedRegionType, null);
+            }
             if (nameText == null || nameText.Trim().Length == 0)
                 throw new PythonAPIException("The argument 'name' must not be empty.");
             //

@@ -72,6 +72,11 @@ namespace CaeMesh
                 _transfiniteAngleDeg = value;
             }
         }
+        public double TransfiniteMinAngleDeg
+        {
+            get { return 180 - _transfiniteAngleDeg; }
+            set { TransfiniteAngleDeg = 180 - value; }
+        }
 
 
         // Constructors
@@ -137,7 +142,7 @@ namespace CaeMesh
             _quadDominated = false;
             _transfiniteThreeSided = TransfiniteThreeSidedEnum.No;
             _transfiniteFourSided = false;
-            _transfiniteAngleDeg = 135;
+            _transfiniteAngleDeg = 150;
         }
         public void CopyFrom(NetgenMesh netgenMesh)
         {

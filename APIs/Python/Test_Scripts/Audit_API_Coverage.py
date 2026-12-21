@@ -27,6 +27,7 @@ EXCEPTIONS = {
     "ClearCommand": "document lifecycle command",
     "AddDefaultJobCommand": "application default lifecycle",
     "RunPythonScriptCommand": "embedded script lifecycle",
+    "ReplaceShellSubPartPropertiesCommand": "the part dialog records it as the rename, color and transparency commands",
 }
 # The commands of the composites modeler of Yvan Blanchard, merged into this version: the modeler has no Python API,
 # so they are driven from the GUI only, and a journal records the refusal the base class writes for them
@@ -56,6 +57,7 @@ for _name in COMPOSITES_MODELER_COMMANDS:
 # An add_* that makes something no replace_* could edit, because it is built from other items once
 ADD_WITHOUT_REPLACE = {
     "add_compound": "a compound part is built once from the named parts",
+    "add_merged_compound": "a compound part is built once from the named parts",
     "add_group": "a model tree group is moved and renamed by the tree, not re-specified",
     "add_from_quality": "the element set it adds is replaced by element_sets.replace",
 }

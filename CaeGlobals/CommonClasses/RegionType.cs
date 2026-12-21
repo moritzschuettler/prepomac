@@ -50,7 +50,10 @@ namespace CaeGlobals
         ContactPair = 30,
         //
         [StandardValue("Mass section")]
-        MassSection = 40
+        MassSection = 40,
+        //
+        [StandardValue("Whole model")]
+        WholeModel = 50
 
     }
 
@@ -82,6 +85,8 @@ namespace CaeGlobals
                     return "Contact pair";
                 case RegionTypeEnum.MassSection:
                     return "Mass section";
+                case RegionTypeEnum.WholeModel:
+                    return "Whole model";
                 default:
                     throw new NotSupportedException();
             }

@@ -11,7 +11,7 @@ It runs as a normal Mac app on Apple Silicon, without Windows, a virtual machine
 an official PrePoMax release. PrePoMax is written by Matej Borovinšek (University of Maribor), and the composites
 modeler by Yvan Blanchard.
 
-**Status:** usable, still being tested. 106 of the 110 API test scripts pass; see [Known limitations](#known-limitations).
+**Status:** usable, still being tested. 132 of the 138 API test runs pass; see [Known limitations](#known-limitations).
 Bug reports are very welcome: [open an issue](https://github.com/moritzschuettler/prepomac/issues) with the
 steps, a small model (.pmx or the CAD file), and your macOS version and chip. Pull requests are welcome too, see
 [CONTRIBUTING.md](CONTRIBUTING.md).
@@ -223,9 +223,14 @@ meant for quick optimization loops, with a final check of the layered model.
 
 ## Known limitations
 
-- Four meshing tests of the submapping of PrePoMax 3.0.2 fail (`Test_Model_Meshing_Quad_Dominant`, `_Side_Spacing`,
-  `_Submap`, `_Submap_Sweep`): the element counts differ slightly from those of Windows (712 against 720 elements, for
-  example). The gmsh is the patched one of the Windows build; the OpenCASCADE is 7.9 of Homebrew, 7.7 on Windows.
+- Six meshing tests of PrePoMax 3.0.2 fail (`Test_Model_Meshing_Boundary_Rows`, `_Patch_Corners`,
+  `_Quad_Dominant_Seam`, `_Side_Spacing`, `_Submap`, `_Submap_Sweep`): they compare with the element counts, the face
+  numbers and the free meshes of Windows, which differ slightly here (432 against 431 elements, for example). The gmsh
+  is the patched one of the Windows build; the OpenCASCADE is 7.9 of Homebrew, 7.7 on Windows. `_Curved_Strip` and
+  `_Sweep_Shell_Parity` pass, but read `component8.step` from the Windows SDK of gmsh, which this repository leaves out.
+- The boundary rows of 3.0.2 (**Boundary layer** of the Shell Gmsh item, Irregular by default) are slow on models of
+  many free-form faces: 252 s against 13 s on a frame of 709 faces. Set it to None there; with **Merge faces** it is
+  not used.
 - Netgen meshing is done by gmsh (its 3D algorithm is the Frontal/Netgen one). Structured (transfinite) four-sided
   faces, three-sided faces as three blocks ("Mapped") or polar, and the numbers of elements set on edges are supported.
 - QuadWild is not available: PrePoMax ships modified Windows binaries of QuadWild-BiMDF whose source is not public.

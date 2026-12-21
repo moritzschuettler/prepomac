@@ -46,6 +46,10 @@ namespace CaeMesh
         // The edges whose number of elements the user set as a number; the others carry the number an element size
         // gives them, which a structured grid may change. Null where every number is the user's
         [PmxKey(13)] public HashSet<int> FixedCountEdgeIds;
+        // The element sizes set on faces and parts, as points spread over their faces, three coordinates each, and
+        // the size at each point: the inside of a face is graded from them as well as from its edges
+        [PmxKey(35)] public double[] LocalSizePointCoor;
+        [PmxKey(36)] public double[] LocalSizePointSizes;
         // Transfinite: the structured faces by the one definition all meshers follow - faces and edges by their gmsh
         // topology ids, corners by their vertex node ids
         [PmxKey(14)] public TransfiniteFace[] TransfiniteFaces;
@@ -81,6 +85,8 @@ namespace CaeMesh
         // Projection: the nodes on each edge, projected before the nodes on the faces, and the projected coordinates
         [PmxKey(32)] public Dictionary<int, FeNode[]> EdgeIdNodes;
         [PmxKey(33)] public Dictionary<int, double[]> NodeIdProjectedCoor;
+        // Faces split into submapped patches
+        [PmxKey(34)] public PatchFace[] PatchFaces;
 
 
         // Constructors                                                                                                             

@@ -135,8 +135,11 @@ namespace UserControls
             this.tsmiAddToNewPlot = new System.Windows.Forms.ToolStripMenuItem();
             this.tsmiSpaceCompoundPart = new System.Windows.Forms.ToolStripSeparator();
             this.tsmiCompoundPart = new System.Windows.Forms.ToolStripMenuItem();
+            this.tsmiMergedCompoundPart = new System.Windows.Forms.ToolStripMenuItem();
             this.tsmiGroupSplitCells = new System.Windows.Forms.ToolStripMenuItem();
             this.tsmiFuseBodies = new System.Windows.Forms.ToolStripMenuItem();
+            this.tsmiMergeShellSubParts = new System.Windows.Forms.ToolStripMenuItem();
+            this.tsmiExtractSubPartsToParts = new System.Windows.Forms.ToolStripMenuItem();
             this.tsmiSwapPartGeometries = new System.Windows.Forms.ToolStripMenuItem();
             this.tsmiSpaceMesh = new System.Windows.Forms.ToolStripSeparator();
             this.tsmiPreviewEdgeMesh = new System.Windows.Forms.ToolStripMenuItem();
@@ -234,8 +237,11 @@ namespace UserControls
             this.tsmiAddToNewPlot,
             this.tsmiSpaceCompoundPart,
             this.tsmiCompoundPart,
+            this.tsmiMergedCompoundPart,
             this.tsmiGroupSplitCells,
             this.tsmiFuseBodies,
+            this.tsmiMergeShellSubParts,
+            this.tsmiExtractSubPartsToParts,
             this.tsmiSwapPartGeometries,
             this.tsmiSpaceMesh,
             this.tsmiPreviewEdgeMesh,
@@ -357,6 +363,14 @@ namespace UserControls
             this.tsmiCompoundPart.Size = new System.Drawing.Size(211, 22);
             this.tsmiCompoundPart.Text = "Create Compound Part";
             this.tsmiCompoundPart.Click += new System.EventHandler(this.tsmiCompoundPart_Click);
+            //
+            // tsmiMergedCompoundPart
+            //
+            this.tsmiMergedCompoundPart.Image = global::UserControls.Properties.Resources.Compound;
+            this.tsmiMergedCompoundPart.Name = "tsmiMergedCompoundPart";
+            this.tsmiMergedCompoundPart.Size = new System.Drawing.Size(211, 22);
+            this.tsmiMergedCompoundPart.Text = "Create Merged Compound Part";
+            this.tsmiMergedCompoundPart.Click += new System.EventHandler(this.tsmiCompoundPart_Click);
             // 
             // tsmiGroupSplitCells
             // 
@@ -371,6 +385,20 @@ namespace UserControls
             this.tsmiFuseBodies.Size = new System.Drawing.Size(211, 22);
             this.tsmiFuseBodies.Text = "Fuse Bodies";
             this.tsmiFuseBodies.Click += new System.EventHandler(this.tsmiFuseBodies_Click);
+            //
+            // tsmiMergeShellSubParts
+            //
+            this.tsmiMergeShellSubParts.Name = "tsmiMergeShellSubParts";
+            this.tsmiMergeShellSubParts.Size = new System.Drawing.Size(211, 22);
+            this.tsmiMergeShellSubParts.Text = "Merge Sub-Parts";
+            this.tsmiMergeShellSubParts.Click += new System.EventHandler(this.tsmiMergeShellSubParts_Click);
+            //
+            // tsmiExtractSubPartsToParts
+            //
+            this.tsmiExtractSubPartsToParts.Name = "tsmiExtractSubPartsToParts";
+            this.tsmiExtractSubPartsToParts.Size = new System.Drawing.Size(211, 22);
+            this.tsmiExtractSubPartsToParts.Text = "Extract to Part";
+            this.tsmiExtractSubPartsToParts.Click += new System.EventHandler(this.tsmiExtractSubPartsToParts_Click);
             // 
             // tsmiSwapPartGeometries
             // 
@@ -861,6 +889,10 @@ namespace UserControls
             this.ilIcons.Images.SetKeyName(51, "Wire.ico");
             this.ilIcons.Images.SetKeyName(52, "Wire_transparent.ico");
             this.ilIcons.Images.SetKeyName(53, "Unactive.ico");
+            this.ilIcons.Images.SetKeyName(54, "Compound_shell.ico");
+            this.ilIcons.Images.SetKeyName(55, "Compound_shell_transparent.ico");
+            this.ilIcons.Images.SetKeyName(56, "Compound_shell_small_features.ico");
+            this.ilIcons.Images.SetKeyName(57, "Compound_shell_transparent_small_features.ico");
             // 
             // tcGeometryModelResults
             // 
@@ -1384,11 +1416,14 @@ namespace UserControls
         private System.Windows.Forms.ToolStripMenuItem tsmiEditCalculiXKeywords;
         private System.Windows.Forms.ToolStripSeparator tsmiSpaceCompoundPart;
         private System.Windows.Forms.ToolStripMenuItem tsmiCompoundPart;
+        private System.Windows.Forms.ToolStripMenuItem tsmiMergedCompoundPart;
         private System.Windows.Forms.ToolStripMenuItem tsmiDuplicate;
         private System.Windows.Forms.ToolStripMenuItem tsmiPropagate;
         private System.Windows.Forms.ToolStripMenuItem tsmiSwapPartGeometries;
         private System.Windows.Forms.ToolStripMenuItem tsmiGroupSplitCells;
         private System.Windows.Forms.ToolStripMenuItem tsmiFuseBodies;
+        private System.Windows.Forms.ToolStripMenuItem tsmiMergeShellSubParts;
+        private System.Windows.Forms.ToolStripMenuItem tsmiExtractSubPartsToParts;
         private System.Windows.Forms.TabPage tpGeometry;
         private SearchTextBox stbGeometrySearch;
         private CodersLabTreeView cltvGeometry;

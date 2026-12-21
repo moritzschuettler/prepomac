@@ -139,6 +139,19 @@ namespace CaeMesh
             return false;
         }
         /// <summary>
+        /// Whether two swept cells are swept the same way along a surface they share as a wall: its edges on the
+        /// source side of one are those on the source side of the other, so that both are swept from the same end.
+        /// </summary>
+        public static bool AreSweptTheSameWay(SweepCellCandidate candidateA, int surfaceA, SweepCellCandidate candidateB,
+                                              int surfaceB, double tolerance)
+        {
+            if (candidateA == null || candidateB == null) return false;
+            if (candidateA.GetRole(surfaceA) != _wall || candidateB.GetRole(surfaceB) != _wall) return false;
+            double[][] sourceSideA = candidateA._wallIdSideCentroids[surfaceA][0];
+            double[][] sourceSideB = candidateB._wallIdSideCentroids[surfaceB][0];
+            return sourceSideA.Length > 0 && AreSameEdges(sourceSideA, sourceSideB, tolerance);
+        }
+        /// <summary>
         /// The first edge of the target surface the block does not have as a wall edge, where a surface shared with
         /// a neighbour ends inside the target, or -1 when there is none or the block is a prism.
         /// </summary>

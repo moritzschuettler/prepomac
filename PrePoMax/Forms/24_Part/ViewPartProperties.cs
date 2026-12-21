@@ -457,6 +457,14 @@ namespace PrePoMax.Forms
         {
             return _partProperties;
         }
+        public void HideColor()
+        {
+            _dctd.GetProperty(nameof(Color)).SetIsBrowsable(false);
+        }
+        public void HideNumberOfVertices()
+        {
+            _dctd.GetProperty(nameof(NumberOfVertices)).SetIsBrowsable(false);
+        }
         private void SetVisibility(ViewGeometryModelResults currentView, Dictionary<Type, HashSet<string>> elementTypeNamesToRemove)
         {
             bool solid = _partProperties.PartType == PartType.Solid || _partProperties.PartType == PartType.SolidAsShell ||

@@ -24,6 +24,10 @@ namespace CaeMesh
         // Properties                                                                                                   
         public double Coordinate { get { return _offset + _scale * _edge.GetFraction(_index); } }
         public double[] Point { get { return _edge.GetPoint(_index); } }
+        public GmshShellSpacingEdge Edge { get { return _edge; } }
+        public int Index { get { return _index; } }
+        public double Offset { get { return _offset; } }
+        public double Scale { get { return _scale; } }
 
 
         // Constructor                                                                                                  
@@ -37,9 +41,9 @@ namespace CaeMesh
 
 
         // Methods                                                                                                      
-        public void AddError(double error)
+        public void AddError(double error, double weight = 1)
         {
-            _edge.AddError(_index, _scale, error);
+            _edge.AddError(_index, _scale, error, weight);
         }
     }
 }

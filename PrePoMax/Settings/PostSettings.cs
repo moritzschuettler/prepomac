@@ -27,8 +27,6 @@ namespace PrePoMax
     {
         // Variables                                                                                                                
         [PmxKey(0)] private UndeformedModelTypeEnum _undeformedModelType;
-        [PmxKey(1)] private Color _undeformedWireModelColor;
-        [PmxKey(2)] private Color _undeformedSolidModelColor;
         [PmxKey(3)] private double _vectorPlotScaleFactor;
         [PmxKey(4)] private double _vectorPlotLengthScaleFactor;
         [PmxKey(5)] private int _vectorPlotDensity;
@@ -36,6 +34,7 @@ namespace PrePoMax
         [PmxKey(7)] private bool _showMaxValueLocation;
         [PmxKey(8)] private int _maxHistoryEntriesToShow;
         [PmxKey(9)] private int _maxCurvesPerPlot;
+        [PmxKey(10)] private vtkControl.vtkMaxColorSpectrum _colorSpectrum;
 
 
         // Properties                                                                                                               
@@ -43,34 +42,6 @@ namespace PrePoMax
         {
             get { return _undeformedModelType; }
             set { _undeformedModelType = value; }
-        }
-        public Color UndeformedModelColor
-        {
-            get
-            {
-                // White color is used for times where no undeformed geometry is displayed
-                if (_undeformedModelType == UndeformedModelTypeEnum.None) return Color.White;
-                else if (_undeformedModelType == UndeformedModelTypeEnum.WireframeBody) return _undeformedWireModelColor;
-                else if (_undeformedModelType == UndeformedModelTypeEnum.SolidBody) return _undeformedSolidModelColor;
-                else throw new NotSupportedException();
-            }
-            set
-            {
-                if (_undeformedModelType == UndeformedModelTypeEnum.None) { }
-                else if (_undeformedModelType == UndeformedModelTypeEnum.WireframeBody) _undeformedWireModelColor = value;
-                else if (_undeformedModelType == UndeformedModelTypeEnum.SolidBody) _undeformedSolidModelColor = value;
-                else throw new NotSupportedException();
-            }
-        }
-        public Color UndeformedWireModelColor
-        {
-            get { return _undeformedWireModelColor; }
-            set { _undeformedWireModelColor = value; }
-        }
-        public Color UndeformedSolidModelColor
-        {
-            get { return _undeformedSolidModelColor; }
-            set { _undeformedSolidModelColor = value; }
         }
         public double VectorPlotScaleFactor
         {
@@ -120,6 +91,7 @@ namespace PrePoMax
                 if (_maxCurvesPerPlot < 1) _maxCurvesPerPlot = 1;
             }
         }
+        public vtkControl.vtkMaxColorSpectrum ColorSpectrum { get { return _colorSpectrum; } set { _colorSpectrum = value; } }
 
 
         // Constructors                                                                                                             
@@ -140,8 +112,6 @@ namespace PrePoMax
         public void Reset()
         {
             _undeformedModelType = UndeformedModelTypeEnum.WireframeBody;
-            _undeformedWireModelColor = Color.FromArgb(128, Color.Black);
-            _undeformedSolidModelColor = Color.FromArgb(128, Color.Gray);
             _vectorPlotScaleFactor = 1;
             _vectorPlotDensity = 100;
             _vectorPlotLengthScaleFactor = 1;
@@ -151,6 +121,12 @@ namespace PrePoMax
             //
             _maxHistoryEntriesToShow = 1000;
             _maxCurvesPerPlot = 10;
+            //
+            ResetColorSpectrum();
+        }
+        public void ResetColorSpectrum()
+        {
+            _colorSpectrum = new vtkControl.vtkMaxColorSpectrum();
         }
         
     }

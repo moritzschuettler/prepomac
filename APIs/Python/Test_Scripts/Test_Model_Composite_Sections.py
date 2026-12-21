@@ -101,6 +101,34 @@ def test_element_types():
     pmx.model.parts.set_element_type(list(pmx.model.parts.get_names()), "parabolic_quad", "S8R")
 
 
+def test_kept_layer_material():
+    # A replace keeps a layer material a remove took away, the section staying invalid, also when the layers are
+    # given with the name a layer of the section holds, as replace_shell keeps its material_name
+    sections = pmx.model.sections
+    removed = PREFIX + "Ply_3"
+    pmx.model.materials.add(removed, pmx.create.elastic_lamina([[40000, 10000, 0.3, 4000, 4000, 3500, 0]]))
+    sections.replace_composite_shell(PREFIX + "Plate", layers=[[0.25, PREFIX + "Ply", 0], [0.25, removed, 90]])
+    pmx.model.materials.remove([removed])
+    check(not sections[PREFIX + "Plate"].valid, "a section whose layer material was removed must be invalid")
+    laminate = sections.replace_composite_shell(PREFIX + "Plate", layers=[[0.5, removed.upper(), 45],
+                                                                           [0.25, PREFIX + "Ply", 0]])
+    check([list(row) for row in laminate.layers] == [[0.5, removed, 45], [0.25, PREFIX + "Ply", 0]],
+          "the layers given with the kept material did not read back: " + str(laminate.layers))
+    check(not laminate.valid, "a section that keeps a removed layer material must stay invalid")
+    # A material that does not exist and that no layer holds is still refused, and an add keeps nothing
+    count = len(sections)
+    for function in (lambda: sections.replace_composite_shell(PREFIX + "Plate", layers=[[0.25, "NoSuchMaterial", 0]]),
+                     lambda: sections.add_composite_shell(PREFIX + "Bad", region("PLATE"), [[0.25, removed, 0]])):
+        message = raised_message(function)
+        check(message is not None and "'layers[0]'" in message,
+              "a layer material that does not exist must be refused naming 'layers[0]': " + str(message))
+    check(len(sections) == count and [row[1] for row in sections[PREFIX + "Plate"].layers] == [removed, PREFIX + "Ply"],
+          "a refused layer material was recorded")
+    laminate = sections.replace_composite_shell(PREFIX + "Plate", layers=[[0.25, PREFIX + "Ply", 0],
+                                                                           [0.25, PREFIX + "Ply_2", 90]])
+    check(laminate.valid, "the section must be valid again with existing layer materials")
+
+
 def test_api():
     sections = pmx.model.sections
     laminate = sections.add_composite_shell(PREFIX + "Plate", region("PLATE"),
@@ -119,6 +147,7 @@ def test_api():
     laminate = sections.replace_composite_shell(PREFIX + "Plate", layers=[[0.25, PREFIX + "Ply", 0],
                                                                            [0.25, PREFIX + "Ply_2", 90]], offset=0)
     check(laminate.get_equations() == {}, "plain values must leave no equations: " + str(laminate.get_equations()))
+    test_kept_layer_material()
     # Refusals name the argument and record nothing
     count = len(sections)
     for function, argument in [(lambda: sections.add_composite_shell(PREFIX + "Bad", region("PLATE"), []),

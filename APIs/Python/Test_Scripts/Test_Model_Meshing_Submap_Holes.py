@@ -31,7 +31,11 @@
 #  - submap_holes_sweep.brep: a rectangular tube 60 x 40 with walls 10 and with walls 2, a box section with a web (two
 #    holes), the L with its square hole and the tube with filleted inner corners, extruded by 30 mm and swept:
 #    hexahedra only, the source a grid with four quads around every inner node, the hexahedra a multiple of its quads;
-#    the thin tube at the element size 5 is one element through its wall.
+#    the thin tube at the element size 5 is one element through its wall, submapped as the same face of a shell is,
+#    which keeps a submap of sharp corners over a thin ring (240 hexahedra as a ring before).
+#  - The filleted hole and the hole of the filleted tube are loops without corners, so two ring layers run around
+#    each (rings along smooth loops, Test_Model_Meshing_Submap_Round): the four inner nodes where the outer ring meets
+#    the corners of the lattice are the only ones without four quads.
 #  The models were made by gmsh's OCC kernel through GmshCommon: plane surfaces of lines and circle arcs in z = 0 with
 #  their holes as further curve loops, the solids extruded by 30 mm.
 #  With the environment variable PMX_SUBMAP_PLOT_DIR set, the meshes are written into that folder as PNG images.
@@ -67,11 +71,13 @@ SOLIDS = ["tube", "thin tube", "box section", "L with hole", "filleted tube"]
 # hole started at its vertex lowest in x, then y, then z, the turns of the edges of the holes that turn in their middle,
 # and the quads at the element size 5
 EXPECTED = {"centred hole": (1, [1], [], 72), "off-centre hole": (1, [1], [], 88), "two holes": (2, [1, 1], [], 96),
-            "L-shaped hole": (1, [1], [], 124), "filleted hole": (1, [1], [-1, -1, -1, -1], 54),
+            "L-shaped hole": (1, [1], [], 124), "filleted hole": (1, [1], [-1, -1, -1, -1], 118),
             "L with hole": (1, [1], [], 68), "U with hole": (1, [1], [], 84), "sheared": (1, [1], [], 73),
             "mirrored L with hole": (1, [1], [], 68), "thin border": (1, [1], [], 80)}
 # The hexahedra of the swept solids at the element size 5
-EXPECTED_HEXAHEDRA = {"tube": 384, "thin tube": 240, "box section": 312, "L with hole": 408, "filleted tube": 368}
+EXPECTED_HEXAHEDRA = {"tube": 384, "thin tube": 336, "box section": 312, "L with hole": 408, "filleted tube": 910}
+# By shape: the inner nodes without four quads where the ring around a hole without corners meets the lattice
+RINGED_HOLES = {"filleted hole": 4, "filleted tube": 4}
 
 
 def check(condition, message):
@@ -250,12 +256,13 @@ def plot(name, title, elements, uv):
     bitmap.Dispose()
 
 
-def check_submapped(face, name):
-    """Quadrilaterals only, four quads around every inner node, and no quad corner below the floor or folded."""
+def check_submapped(face, name, irregular_count=0):
+    """Quadrilaterals only, four quads around every inner node but the given number, and no quad corner below the floor
+    or folded."""
     kinds = face.kinds()
     check(list(kinds.keys()) == ["quadrilateral"], name + " must be quadrilaterals only: " + str(kinds))
     irregular = irregular_inner_nodes(face.elements)
-    check(len(irregular) == 0, name + " has " + str(len(irregular)) + " inner nodes without four quads")
+    check(len(irregular) == irregular_count, name + " has " + str(len(irregular)) + " inner nodes without four quads")
     quality = min_scaled_jacobian(face.elements, face.uv)
     check(quality is not None and quality >= 0.2, name + " has a quad corner of the scaled Jacobian " + str(quality))
     return quality
@@ -323,7 +330,7 @@ def check_shells(parts):
               " and " + str(expected_turns))
         mesh(part)
         face = FaceMesh(part.name)
-        quality = check_submapped(face, "the " + name)
+        quality = check_submapped(face, "the " + name, RINGED_HOLES.get(name, 0))
         messages = submapping_messages(part.name)
         check(len(messages) == 0, "the submapped " + name + " wrote: " + str(messages))
         check(len(face.elements) == expected_quads, "the " + name + " has " + str(len(face.elements)) +
@@ -414,7 +421,8 @@ def check_variants(parts):
         part = parts[name]
         mesh(part, recombine="SimpleFullQuad")
         face = FaceMesh(part.name)
-        quality = check_submapped(face, "the " + name + " with the full-quad recombination")
+        quality = check_submapped(face, "the " + name + " with the full-quad recombination",
+                                  RINGED_HOLES.get(name, 0))
         messages = submapping_messages(part.name)
         check(len(messages) == 0, "the full-quad " + name + " wrote: " + str(messages))
         print(name + " with the full-quad recombination: submapped", face.kinds(), "worst scaled Jacobian",
@@ -499,8 +507,9 @@ def check_sweeps():
         uv = dict((node, (mesh_.xyz[node][0], mesh_.xyz[node][1])) for quad in source for node in quad)
         irregular = irregular_inner_nodes(source)
         quality = min_scaled_jacobian(source, uv)
-        check(len(irregular) == 0 and quality >= 0.2, "the source of the swept " + name + " has " +
-              str(len(irregular)) + " inner nodes without four quads and a worst scaled Jacobian of " + str(quality))
+        check(len(irregular) == RINGED_HOLES.get(name, 0) and quality >= 0.2, "the source of the swept " + name +
+              " has " + str(len(irregular)) + " inner nodes without four quads and a worst scaled Jacobian of " +
+              str(quality))
         check(len(source) > 0 and len(mesh_.elements) % len(source) == 0,
               "the hexahedra of the " + name + " are not a multiple of its " + str(len(source)) + " source quads")
         if name == "thin tube":

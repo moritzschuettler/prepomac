@@ -866,6 +866,12 @@ namespace APIs.Python.Model
                             continue;
                         }
                     }
+                    CaeMesh.GeometryPart shellPart = entry.Value as CaeMesh.GeometryPart;
+                    if (compoundPart == null && shellPart != null && shellPart.HasLinkedGroup)
+                    {
+                        compoundPartGroups[entry.Key] = shellPart.LinkedGroupId;
+                        continue;
+                    }
                     partNames[entry.Key] = entry.Key;
                 }
             }

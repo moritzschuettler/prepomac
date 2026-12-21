@@ -163,6 +163,15 @@ int RedrawWindow(intptr_t hwnd, intptr_t rect, intptr_t region, uint32_t flags)
     if (_sendMessage != NULL) _sendMessage(hwnd, 0x000F, 0, 0);
     return 1;
 }
+// The window server of macOS keeps the windows of the active application in front, so no other application is reported
+// in the foreground and the windows need not be placed behind one
+intptr_t GetForegroundWindow(void) { return 0; }
+uint32_t GetWindowThreadProcessId(intptr_t hwnd, uint32_t *processId) { if (processId) *processId = (uint32_t)getpid(); return 1; }
+int GetWindowLong(intptr_t hwnd, int index) { return 0; }
+int SetWindowPos(intptr_t hwnd, intptr_t insertAfter, int x, int y, int w, int h, uint32_t flags) { return 0; }
+int FlashWindowEx(intptr_t flashInfo) { return 0; }
+// dwmapi (installed as dwmapi.dll as well): no window is cloaked, E_NOTIMPL
+int DwmSetWindowAttribute(intptr_t hwnd, int attribute, intptr_t value, int size) { return (int)0x80004001; }
 int GetDlgCtrlID(intptr_t hwnd) { return 0; }
 intptr_t GetDlgItem(intptr_t dialog, int id) { return 0; }
 int EndDialog(intptr_t dialog, intptr_t result) { return 0; }
@@ -177,6 +186,12 @@ int GetKeyboardState(uint8_t *state)
     memset(state, 0, 256);
     if (_getKeyboardState != NULL) _getKeyboardState(state);
     return 1;
+}
+int16_t GetKeyState(int key)
+{
+    uint8_t state[256];
+    GetKeyboardState(state);
+    return key >= 0 && key < 256 && (state[key] & 0x80) ? (int16_t)0x8000 : 0;
 }
 uint32_t MapVirtualKey(uint32_t code, uint32_t mapType) { return code; }
 uint32_t MapVirtualKeyW(uint32_t code, uint32_t mapType) { return code; }

@@ -133,12 +133,15 @@ namespace CaeMesh
         /// </summary>
         public void AddCrossingCounts(int surfaceId, bool nodesOnPlane, ICollection<int> edgeIds, MirrorCountRows rows)
         {
-            List<double[]> points;
-            List<int> pointPieceIds;
-            if (!GetCrossings(surfaceId, out points, out pointPieceIds)) return;
+            AddCrossingCounts(surfaceId, nodesOnPlane, edgeIds, rows, null);
+        }
+        internal void AddCrossingCounts(int surfaceId, bool nodesOnPlane, ICollection<int> edgeIds, MirrorCountRows rows,
+                                        HashSet<int> skippedEdges)
+        {
+            if (!GetCrossings(surfaceId, skippedEdges, out var points, out var pointPieceIds)) return;
             if (nodesOnPlane)
             {
-                foreach (var pieceId in pointPieceIds.Distinct())
+                foreach (var pieceId in pointPieceIds.Where(id => id.HasValue).Select(id => id.Value).Distinct())
                 {
                     if (pieceId != 0 && edgeIds.Contains(_splits.GetEdgeId(pieceId)))
                         rows.MultipleSides.Add(new Tuple<int[], int>(new int[] { pieceId }, 2));
@@ -174,8 +177,9 @@ namespace CaeMesh
             int[] order = Enumerable.Range(0, points.Count).OrderBy(p => positions[p]).ToArray();
             for (int p = 0; p + 1 < order.Length; p += 2)
             {
-                int first = pointPieceIds[order[p]];
-                int second = pointPieceIds[order[p + 1]];
+                if (!pointPieceIds[order[p]].HasValue || !pointPieceIds[order[p + 1]].HasValue) continue;
+                int first = pointPieceIds[order[p]].Value;
+                int second = pointPieceIds[order[p + 1]].Value;
                 int[] side = new int[] { first, second }.Where(id => id != 0).Distinct().ToArray();
                 if (side.Length == 0 || (side.Length == 1 && first == second)) continue;
                 if (side.All(pieceId => edgeIds.Contains(_splits.GetEdgeId(pieceId))))
@@ -191,6 +195,11 @@ namespace CaeMesh
         /// the sum of its number and of a quarter of all even.
         /// </summary>
         public void AddRoundHoleCounts(SubmapFace face, ICollection<int> edgeIds, MirrorCountRows rows)
+        {
+            AddRoundHoleCounts(face, edgeIds, rows, null);
+        }
+        internal void AddRoundHoleCounts(SubmapFace face, ICollection<int> edgeIds, MirrorCountRows rows,
+                                         Func<int[], bool> rectangularHole)
         {
             int imageId;
             if (_splits == null || !face.HasHoles || !_surfaceIdImageId.TryGetValue(face.FaceId, out imageId) ||
@@ -213,7 +222,7 @@ namespace CaeMesh
             int[] vertexIds;
             foreach (var hole in face.Holes)
             {
-                if (!hole.IsRound || !hole.EdgeIds.All(edgeIds.Contains)) continue;
+                if (!hole.IsRound || (rectangularHole != null && rectangularHole(hole.EdgeIds)) || !hole.EdgeIds.All(edgeIds.Contains)) continue;
                 int[] pieceIds = hole.EdgeIds.SelectMany(edgeId => _splits.GetPieceIds(edgeId)).ToArray();
                 if (!pieceIds.All(pieceId => _pieceIdImageId.TryGetValue(pieceId, out imageId) &&
                                              hole.EdgeIds.Contains(_splits.GetEdgeId(imageId)))) continue;
@@ -238,13 +247,15 @@ namespace CaeMesh
         }
         /// <summary>
         /// Where the plane meets the boundary of a surface that is its own image: the points, each with the piece that
-        /// crosses the plane there or 0 for a vertex or a split of an edge in the plane. False for a surface that is
+        /// crosses the plane there or 0 for a vertex or a split. A crossing on a skipped edge has a null piece id so
+        /// its partner is still found when the crossings are sorted. False for a surface that is
         /// not its own image or has a piece in the plane.
         /// </summary>
-        private bool GetCrossings(int surfaceId, out List<double[]> points, out List<int> pointPieceIds)
+        private bool GetCrossings(int surfaceId, HashSet<int> skippedEdges, out List<double[]> points, out List<int?> pointPieceIds)
         {
             points = new List<double[]>();
-            pointPieceIds = new List<int>();
+            pointPieceIds = new List<int?>();
+            HashSet<int> skippedVertices = skippedEdges == null ? null : new HashSet<int>();
             int imageId;
             if (_splits == null || !_surfaceIdImageId.TryGetValue(surfaceId, out imageId) || imageId != surfaceId)
                 return false;
@@ -258,6 +269,8 @@ namespace CaeMesh
             {
                 Gmsh.Model.GetAdjacencies(1, edgeId, out _, out edgeVertexIds);
                 vertexIds.UnionWith(edgeVertexIds);
+                bool skip = skippedEdges != null && skippedEdges.Contains(edgeId);
+                if (skip) skippedVertices.UnionWith(edgeVertexIds);
                 bool closed = edgeVertexIds.Distinct().Count() == 1 && !_splits.IsSplit(edgeId);
                 foreach (var pieceId in _splits.GetPieceIds(edgeId))
                 {
@@ -272,7 +285,7 @@ namespace CaeMesh
                                                  GetCrossing(edgeId, first, last);
                     if (crossing == null) return false;
                     points.Add(crossing);
-                    pointPieceIds.Add(pieceId);
+                    pointPieceIds.Add(skip ? (int?)null : pieceId);
                 }
             }
             foreach (var vertexId in vertexIds.OrderBy(id => id))
@@ -281,14 +294,14 @@ namespace CaeMesh
                 double[] coor;
                 Gmsh.Model.GetValue(0, vertexId, new double[0], out coor);
                 points.Add(coor);
-                pointPieceIds.Add(0);
+                pointPieceIds.Add(skippedVertices != null && skippedVertices.Contains(vertexId) ? (int?)null : 0);
             }
             foreach (var edgeId in surfaceEdgeIds.Select(Math.Abs).Distinct().OrderBy(id => id))
             {
                 foreach (var splitPoint in GetSplitPointsInPlane(edgeId))
                 {
                     points.Add(splitPoint);
-                    pointPieceIds.Add(0);
+                    pointPieceIds.Add(skippedEdges != null && skippedEdges.Contains(edgeId) ? (int?)null : 0);
                 }
             }
             return true;

@@ -66,7 +66,7 @@ namespace PrePoMax.Forms
         {
             _viewElementSet = (ViewElementSet)propertyGrid.SelectedObject;
             //
-            CheckName(_elementSetToEditName, _viewElementSet.Name, _elementSetNames, "element set");
+            CheckRegionName(_elementSetToEditName, _viewElementSet.Name, _elementSetNames, "element set");
             //
             if (ElementSet.Labels == null || ElementSet.Labels.Length <= 0)
                 throw new CaeException("The element set selection must contain at least one item.");

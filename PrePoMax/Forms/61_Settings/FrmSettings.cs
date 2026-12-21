@@ -55,10 +55,10 @@ namespace PrePoMax.Forms
                 {
                     if (entry.Value is GeneralSettings ges)
                         _viewSettings.Add(entry.Key, new ViewGeneralSettings(ges.DeepClone()));
-                    else if (entry.Value is NumberFormatSettings nfs)
-                        _viewSettings.Add(entry.Key, new ViewNumberFormatSettings(nfs.DeepClone()));
                     else if (entry.Value is GraphicsSettings grs)
                         _viewSettings.Add(entry.Key, new ViewGraphicsSettings(grs.DeepClone()));
+                    else if (entry.Value is WidgetSettings wds)
+                        _viewSettings.Add(entry.Key, new ViewWidgetSettings(wds.DeepClone()));
                     else if (entry.Value is NavigationSettings nas)
                         _viewSettings.Add(entry.Key, new ViewNavigationSettings(nas.DeepClone()));
                     else if (entry.Value is ColorSettings cos)
@@ -73,10 +73,6 @@ namespace PrePoMax.Forms
                         _viewSettings.Add(entry.Key, new ViewSolverSettings(ss.DeepClone()));
                     else if (entry.Value is PostSettings pos)
                         _viewSettings.Add(entry.Key, new ViewPostSettings(pos.DeepClone()));
-                    else if (entry.Value is LegendSettings les)
-                        _viewSettings.Add(entry.Key, new ViewLegendSettings(les.DeepClone()));
-                    else if (entry.Value is StatusBlockSettings sbs)
-                        _viewSettings.Add(entry.Key, new ViewStatusBlockSettings(sbs.DeepClone()));
                     else if (entry.Value is AutomationSettings aus)
                         _viewSettings.Add(entry.Key, new ViewAutomationSettings(aus.DeepClone(),
                                                                                 _getRunningAutomationEndpointUrl));
@@ -130,7 +126,7 @@ namespace PrePoMax.Forms
                 tsmiResetAll.Enabled = true;
             else
                 tsmiResetAll.Enabled = false;
-            // Hidden rather than disabled, unlike Reset all: they apply to one page of thirteen, and
+            // Hidden rather than disabled, unlike Reset all: they apply to one page of eleven, and
             // a permanently greyed entry on every other page reads as something that is broken
             ViewAutomationSettings automation = propertyGrid.SelectedObject as ViewAutomationSettings;
             tsmiGenerateAccessToken.Visible = automation != null;

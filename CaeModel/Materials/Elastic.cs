@@ -102,14 +102,22 @@ namespace CaeModel
         }
         private void SetYoungsPoissonsTemp(EquationContainer[][] value, bool checkEquation = true)
         {
-            EquationContainer.SetAndCheck(ref _youngsPoissonsTemp, value, new Func<double, double>[] { CheckPositive, null, null },
-                                          checkEquation);
+            EquationContainer.SetAndCheck(ref _youngsPoissonsTemp, value,
+                                          new Func<double, double>[] { CheckPositive, CheckPoissonsRatio, null }, checkEquation);
         }
         //
         private double CheckPositive(double value)
         {
             if (value <= 0) throw new CaeException(_positive);
             else return value;
+        }
+        public void CheckTemperatures()
+        {
+            for (int i = 1; i < _youngsPoissonsTemp.Length; i++)
+            {
+                if (_youngsPoissonsTemp[i][2].Value <= _youngsPoissonsTemp[i - 1][2].Value)
+                    throw new CaeException("Elastic temperatures must be strictly increasing.");
+            }
         }
         // IContainsEquations
         public override void CheckEquations()

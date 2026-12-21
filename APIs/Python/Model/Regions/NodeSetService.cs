@@ -95,7 +95,7 @@ namespace APIs.Python.Model
         public void Rename(NamedClass item, string newName)
         {
             RefuseInternal(item, "node set", "renamed");
-            ValidateNewName(newName, item.Name);
+            ValidateNewName(newName, item.Name, "new_name");
             //
             EnsureCommandsAvailable();
             ModelGateway.RenameModelItem(item, newName, null);

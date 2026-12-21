@@ -22,7 +22,10 @@
 #    its arm tops share the 48 elements left and it keeps 532 quads. With one arm top pinned to 3 as well, the other
 #    takes 45: the U still closes a valid lattice outline, but the mesher leaves it free and reports a folded grid.
 #    The flange stays structured with every set of pins. An L whose bottom side winds back over itself is rejected in
-#    detection because its provisional grid folds. The L with a low bump in its bottom side is submapped.
+#    detection because its provisional grid folds, and the L with a low bump in its bottom side finds no grid with its
+#    turns found by
+#    search as even as one must be; both are split into patches (Meshing/Patch) and meshed as quadrilaterals only,
+#    without a submapping message (the first free and the second submapped before the patches).
 #  - Second order elements mesh the L and the U structured; a full-quad recombination and the quasi-structured quad
 #    algorithm mesh them structured or free, but never fail.
 #  - submap_folded.brep: an L-shaped plate with a flange of 20 mm up along two of its outer edges, the three faces
@@ -635,7 +638,7 @@ def check_mesher_fallback(parts):
     u, flange, messages = mesh_pinned_u(part, 30)
     _, quality = check_submapped(u, "the matched U with 30 elements on its bottom and 2 on its notch bottom")
     _, flange_quality = check_submapped(flange, "the flange beside the matched U")
-    check(len(u.elements) == 254 and abs(quality - 0.846571) < tolerance and not messages,
+    check(len(u.elements) == 254 and abs(quality - 1.0) < tolerance and not messages,
           "the matched U did not retain its 254-quad grid: " + str((u.kinds(), quality, messages)))
     check(len(flange.elements) == 180 and abs(flange_quality - 1.0) < tolerance,
           "the flange beside the matched U did not retain its 180 right-angled quads")
@@ -646,7 +649,7 @@ def check_mesher_fallback(parts):
     u, flange, messages = mesh_pinned_u(part, 50)
     _, quality = check_submapped(u, "the matched U with 50 elements on its bottom and 2 on its notch bottom")
     _, flange_quality = check_submapped(flange, "the flange beside the matched U pinned 50 / 2")
-    check(len(u.elements) == 532 and abs(quality - 0.560821) < tolerance and not messages,
+    check(len(u.elements) == 532 and abs(quality - 0.999429) < tolerance and not messages,
           "the matched U pinned 50 / 2 did not retain its 532-quad grid: " + str((u.kinds(), quality, messages)))
     check(len(flange.elements) == 450 and abs(flange_quality - 1.0) < tolerance,
           "the flange beside the matched U pinned 50 / 2 did not retain its 450 right-angled quads")
@@ -677,20 +680,21 @@ def check_detection_rejection(parts):
           "detected: " + str(detected) + ", flags " + str(flags))
     mesh(rejected)
     face = FaceMesh(rejected.name, plane_xy)
-    check("triangle" in face.kinds() and len(submapping_messages(rejected.name)) == 0,
-          "the rejected L must be meshed free without a submapping message: " + str(face.kinds()))
-    print("bump winding back: not detected, meshed free", face.kinds())
-    face.plot("fallback_detection_bump", "L whose bottom side winds back: not detected, meshed free")
+    check(list(face.kinds().keys()) == ["quadrilateral"] and len(face.elements) == 230 and
+          len(submapping_messages(rejected.name)) == 0,
+          "the rejected L must be split into patches of 230 quads without a submapping message: " + str(face.kinds()))
+    print("bump winding back: not detected, split into patches", face.kinds())
+    face.plot("fallback_detection_bump", "L whose bottom side winds back: not detected, split into patches")
     #
     benign = parts["benign bump"]
     detected, flags = detected_faces(benign)
-    check(detected == [0] and flags == [True], "the L with a low bump must be detected: " + str(detected))
+    check(detected == [] and flags == [False], "the L with a low bump must not be detected: " + str(detected))
     mesh(benign)
     face = FaceMesh(benign.name, plane_xy)
     # Its bottom side climbs along the edges of the bump, so its boundary does not run along the axes
     steps, quality = check_submapped(face, "the L with a low bump", lattice=False)
-    print("low bump: submapped,", len(face.elements), "quads, worst scaled Jacobian", round(quality, 3))
-    face.plot("benign_bump", "L with a low bump: submapped, worst scaled Jacobian " + str(round(quality, 3)))
+    print("low bump: split into patches,", len(face.elements), "quads, worst scaled Jacobian", round(quality, 3))
+    face.plot("benign_bump", "L with a low bump: split into patches, worst scaled Jacobian " + str(round(quality, 3)))
 
 
 def check_settings(names):
@@ -706,18 +710,18 @@ def check_settings(names):
           "replace_shell_gmsh must keep transfinite_submapped when it is not given: " + str(values))
     # The angle is used while a face is submapped, and refused only once nothing is structured
     items.replace_shell_gmsh("PyTest_Submap_Settings", transfinite_three_sided="No", transfinite_four_sided=False,
-                             transfinite_submapped=True, transfinite_angle_deg=120.0)
+                             transfinite_submapped=True, transfinite_min_angle_deg=60.0)
     values = items["PyTest_Submap_Settings"].get_settings()
-    check(values["transfinite_angle_deg"] == 120.0, "the angle of a submapped item was not kept: " + str(values))
+    check(values["transfinite_min_angle_deg"] == 60.0, "the angle of a submapped item was not kept: " + str(values))
     message = raised_message(lambda: items.replace_shell_gmsh("PyTest_Submap_Settings", transfinite_submapped=False,
-                                                              transfinite_angle_deg=100.0))
+                                                              transfinite_min_angle_deg=80.0))
     check(message is not None and "transfinite_submapped" in message,
           "an unused angle must be refused naming transfinite_submapped: " + str(message))
     values = items["PyTest_Submap_Settings"].get_settings()
     check(values["transfinite_submapped"] is True, "a refused replace changed the item: " + str(values))
     items.replace_shell_gmsh("PyTest_Submap_Settings", transfinite_submapped=False)
     values = items["PyTest_Submap_Settings"].get_settings()
-    check("transfinite_angle_deg" not in values, "an unused angle was read back: " + str(values))
+    check("transfinite_min_angle_deg" not in values, "an unused angle was read back: " + str(values))
     items.remove(["PyTest_Submap_Settings"])
 
 

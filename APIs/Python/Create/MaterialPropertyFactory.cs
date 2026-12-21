@@ -31,6 +31,7 @@ namespace APIs.Python
                                               out argumentNames);
             Density property = new Density(ToPlaceholders(rows));
             SetTable(property.DensityTemp, rows, argumentNames);
+            PythonModelArgumentCheck.Apply(property.CheckTemperatures, "density");
             //
             return Checked(property, "density");
         }
@@ -46,6 +47,7 @@ namespace APIs.Python
                                               out argumentNames);
             Elastic elastic = new Elastic(ToPlaceholders(rows));
             SetTable(elastic.YoungsPoissonsTemp, rows, argumentNames);
+            PythonModelArgumentCheck.Apply(elastic.CheckTemperatures, "youngs_modulus");
             //
             return Checked(elastic, "youngs_modulus");
         }
@@ -78,6 +80,27 @@ namespace APIs.Python
             SetTable(property.LaminaConstantsTemp, rows, argumentNames);
             //
             return Checked(property, "constants");
+        }
+        public static Hyperelastic CreateHyperelastic(string model, object coefficients, object order)
+        {
+            HyperelasticModel hyperelasticModel = PythonValueConverter.ToEnum<HyperelasticModel>(model, "model");
+            int orderValue = PythonValueConverter.ToIntOrDefault(order, 1, "order");
+            if (orderValue < 1 || orderValue > Hyperelastic.MaxOrder)
+                throw new PythonAPIException("The argument 'order' must be 1, 2 or 3.");
+            if (orderValue != 1 && !Hyperelastic.HasOrder(hyperelasticModel))
+                throw new PythonAPIException("The argument 'order' is taken only by the Ogden, Polynomial and " +
+                                             "ReducedPolynomial models.");
+            //
+            string[] coefficientNames = Hyperelastic.GetCoefficientNames(hyperelasticModel, orderValue);
+            string propertyName = "hyperelastic " + hyperelasticModel + (Hyperelastic.HasOrder(hyperelasticModel) ?
+                                                                         " order " + orderValue : "");
+            string[] argumentNames;
+            EquationString[][] rows = ToTable(coefficients, coefficientNames.Length + 1, propertyName, null,
+                                              "coefficients", out argumentNames);
+            Hyperelastic property = new Hyperelastic(hyperelasticModel, orderValue, ToPlaceholders(rows));
+            SetTable(property.CoefficientsTemp, rows, argumentNames);
+            //
+            return Checked(property, "coefficients");
         }
         public static Plastic CreatePlastic(object stressStrain, string hardening)
         {
@@ -122,6 +145,7 @@ namespace APIs.Python
                                               "specific_heat", out argumentNames);
             SpecificHeat property = new SpecificHeat(ToPlaceholders(rows));
             SetTable(property.SpecificHeatTemp, rows, argumentNames);
+            PythonModelArgumentCheck.Apply(property.CheckTemperatures, "specific_heat");
             //
             return Checked(property, "specific_heat");
         }
@@ -133,6 +157,7 @@ namespace APIs.Python
                                               out argumentNames);
             ThermalConductivity property = new ThermalConductivity(ToPlaceholders(rows));
             SetTable(property.ThermalConductivityTemp, rows, argumentNames);
+            PythonModelArgumentCheck.Apply(property.CheckTemperatures, "thermal_conductivity");
             //
             return Checked(property, "thermal_conductivity");
         }
@@ -145,6 +170,7 @@ namespace APIs.Python
             ThermalExpansion property = new ThermalExpansion(ToPlaceholders(rows));
             SetTable(property.ThermalExpansionTemp, rows, argumentNames);
             if (zeroTemperature != null) SetValue(property.ZeroTemperature, zeroTemperature, "zero_temperature");
+            PythonModelArgumentCheck.Apply(property.CheckTemperatures, "thermal_expansion");
             //
             return Checked(property, "thermal_expansion");
         }

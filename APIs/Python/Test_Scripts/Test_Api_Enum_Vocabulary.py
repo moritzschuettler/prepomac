@@ -225,7 +225,8 @@ def test_narrowed_values():
         for member in ["add_from_region", "replace_from_region"]:
             expected[(collection, member, "region_type")] = ["NodeSetName", "SurfaceName"]
     expected[("CreateAPI", "region", "region_type")] = ["NodeSetName", "ElementSetName", "SurfaceName",
-                                                        "ReferencePointName", "PartName", "MassSection"]
+                                                        "ReferencePointName", "PartName", "MassSection",
+                                                        "WholeModel"]
     # Every pick, area and box selection refuses the select_by modes that pick nothing, and every operation
     # refuses Invert, which invert() adds
     select_by = [name for name in PythonEnumVocabulary.GetTypes()["select_by"].GetEnumNames()

@@ -10,6 +10,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using CaeGlobals;
 
 namespace CaeMesh
 {
@@ -17,17 +18,20 @@ namespace CaeMesh
     /// Places the holes of a submapped face in its lattice once the numbers of elements of all its edges are known, the
     /// same way in the detection and in the meshers. The offsets of the holes are not unknowns of the interval
     /// problem: the counts only make room for them (SubmapFace.GetRoomRows), and a hole is then put where it lies.
-    /// The target of a hole is the lattice position of its centre, the mean of its boundary nodes: the mean value
-    /// coordinates interpolation, at the centre, of the lattice coordinates of the boundary nodes of the outer loop,
-    /// in the 2D coordinates of the nodes, the parameters of a mesher or the plane of the detection. Mean value
-    /// coordinates reproduce a linear map and are defined for a polygon that is not convex. The hole is offset so that
-    /// the centre of its lattice bounding box lies nearest to the target, and then, offset by offset in the order of
+    /// Every node of a hole has a lattice position in the grid of the outer loop alone (SubmapMapping.Map, with
+    /// straight lattice lines where they give a good grid), in the 2D coordinates of the nodes, the parameters of a
+    /// mesher or the plane of the detection: the cell of that grid the node lies in and its place in the cell, by the
+    /// inverse of the bilinear map of the cell. The target of the hole is the mean, over its nodes, of the offset
+    /// that would put the node where it lies. So the hole lies between the lattice lines that pass it, also where
+    /// they are not evenly spaced, whatever its shape, and exactly where they pass through its nodes. The hole is
+    /// offset as is nearest to the target, and then, offset by offset in the order of
     /// their distances from the target, ties by i and then by j, until the loops of the face are valid
     /// (SubmapMapping.AreCountsValid) and the hole keeps at least the bound of cells from the outer outline and from
-    /// the holes placed before it. The holes are placed one after another in loop order.
-    /// A round hole is a square of a quarter of its nodes on each side, placed as any hole; where its corners go is
+    /// the holes placed before it. The holes are tried in loop order. A blocked hole gets one turn at the front,
+    /// so that earlier holes can take alternative offsets while the offsets returned stay in the original order.
+    /// A round hole uses a square lattice outline, or a rectangle with alternating side counts for a 4k+2 pin. Its orientation is
     /// found before, by the lattice positions of its nodes about its centre (GetRoundLoopOrder), the same way in the
-    /// detection and in the meshers, which then pass its nodes in that order. Offset distances within
+    /// detection and in the meshers. Both decisions use the same positions in the outer grid. Offset distances within
     /// OffsetTieTolerance are tied and ordered by i then j.
     /// </summary>
     public static class SubmapHolePlacement
@@ -54,9 +58,29 @@ namespace CaeMesh
         public static bool TryPlace(int[][] loopDirections, int[][] loopCounts, double[][][] loopNodePoints, int bound,
                                     out int[][] holeOffsets, out string reason)
         {
+            return TryPlace(loopDirections, loopCounts, loopNodePoints, bound, null, out holeOffsets, out _, out reason);
+        }
+        /// <summary>
+        /// Places all holes and orients the ones marked in roundLoops. Supply those nodes in boundary order, in either
+        /// sense, with the side counts from GetRoundSideCounts along -j, -i, +j and +i. On success roundOrders indexes each
+        /// round hole in logical order; other entries are null. Both results use the same outer-grid cell coordinates.
+        /// </summary>
+        public static bool TryPlace(int[][] loopDirections, int[][] loopCounts, double[][][] loopNodePoints, int bound,
+                                    bool[] roundLoops, out int[][] holeOffsets, out int[][] roundOrders, out string reason)
+        {
             holeOffsets = null;
+            roundOrders = null;
             if (!SubmapMapping.AreCountsValid(loopDirections, loopCounts, null, out reason)) return false;
             int numOfLoops = loopDirections.Length;
+            if (roundLoops != null)
+            {
+                if (roundLoops.Length != numOfLoops || roundLoops[0])
+                {
+                    reason = "Round holes must be marked once per loop, with the outer loop left unmarked.";
+                    return false;
+                }
+                roundOrders = new int[numOfLoops][];
+            }
             holeOffsets = new int[numOfLoops - 1][];
             if (numOfLoops == 1) return true;
             //
@@ -66,6 +90,15 @@ namespace CaeMesh
             for (int l = 0; l < numOfLoops; l++)
             {
                 if (l > 0) firstEdges[l] = firstEdges[l - 1] + loopDirections[l - 1].Length;
+                if (roundLoops != null && roundLoops[l] &&
+                    (!loopDirections[l].SequenceEqual(new int[] { 3, 2, 1, 0 }) ||
+                     !loopCounts[l].SequenceEqual(SubmapFace.GetRoundSideCounts(loopCounts[l].Sum()))))
+                {
+                    reason = "The round hole starting at Edge " + firstEdges[l] +
+                             " needs matching opposite sides along -j, -i, +j and +i.";
+                    holeOffsets = null;
+                    return false;
+                }
                 GetLatticeCoordinates(loopDirections[l], loopCounts[l], out loopI[l], out loopJ[l]);
                 if (loopNodePoints == null || loopNodePoints.Length != numOfLoops || loopNodePoints[l] == null ||
                     loopNodePoints[l].Length != loopI[l].Length)
@@ -74,55 +107,72 @@ namespace CaeMesh
                     return false;
                 }
             }
-            double[][] outerValues = new double[loopI[0].Length][];
-            for (int p = 0; p < outerValues.Length; p++) outerValues[p] = new double[] { loopI[0][p], loopJ[0][p] };
+            double[][] outerPoints;
+            SubmapGrid outerGrid;
+            try
+            {
+                outerGrid = MapOuterLoop(loopDirections[0], loopCounts[0], loopNodePoints[0], out outerPoints);
+            }
+            catch (CaeException ex)
+            {
+                reason = ex.Message;
+                holeOffsets = null;
+                return false;
+            }
             //
+            SubmapCellLocator locator = new SubmapCellLocator(outerGrid, outerPoints);
+            double[] targetsI = new double[numOfLoops];
+            double[] targetsJ = new double[numOfLoops];
             for (int h = 1; h < numOfLoops; h++)
             {
-                double[] centre = new double[2];
-                foreach (var point in loopNodePoints[h])
+                double[][] positions = locator.GetPositions(loopNodePoints[h]);
+                bool round = roundLoops != null && roundLoops[h];
+                int[] roundOrder = null;
+                if (positions != null && round)
                 {
-                    centre[0] += point[0];
-                    centre[1] += point[1];
+                    roundOrder = GetRoundLoopOrder(locator, loopI[0], loopJ[0], loopNodePoints[h], positions);
+                    roundOrders[h] = roundOrder;
                 }
-                centre[0] /= loopNodePoints[h].Length;
-                centre[1] /= loopNodePoints[h].Length;
-                double[] target = InterpolateMeanValue(loopNodePoints[0], outerValues, centre);
-                int minI = int.MaxValue;
-                int maxI = int.MinValue;
-                int minJ = int.MaxValue;
-                int maxJ = int.MinValue;
-                for (int p = 0; p < loopI[h].Length; p++)
+                if (positions == null || (round && roundOrder == null))
                 {
-                    minI = Math.Min(minI, loopI[h][p]);
-                    maxI = Math.Max(maxI, loopI[h][p]);
-                    minJ = Math.Min(minJ, loopJ[h][p]);
-                    maxJ = Math.Max(maxJ, loopJ[h][p]);
+                    reason = "The hole starting at Edge " + firstEdges[h] + " lies in no cell of the grid of the outer loop.";
+                    holeOffsets = null;
+                    return false;
                 }
-                double targetI = target[0] - 0.5 * (minI + maxI);
-                double targetJ = target[1] - 0.5 * (minJ + maxJ);
-                //
-                int[][] placedDirections = new int[h + 1][];
-                int[][] placedCounts = new int[h + 1][];
-                int[][] placedOffsets = new int[h][];
-                for (int l = 0; l <= h; l++)
+                for (int p = 0; p < positions.Length; p++)
                 {
-                    placedDirections[l] = loopDirections[l];
-                    placedCounts[l] = loopCounts[l];
-                    if (l > 0 && l < h) placedOffsets[l - 1] = holeOffsets[l - 1];
+                    double[] position = positions[roundOrder == null ? p : roundOrder[p]];
+                    targetsI[h] += (position[0] - loopI[h][p]) / loopI[h].Length;
+                    targetsJ[h] += (position[1] - loopJ[h][p]) / loopI[h].Length;
                 }
-                int[] offset = null;
-                foreach (var candidate in GetCandidateOffsets(targetI, targetJ))
+            }
+            //
+            int[] order = Enumerable.Range(0, numOfLoops).ToArray();
+            bool[] promoted = new bool[numOfLoops];
+            int next = 1;
+            while (next < numOfLoops)
+            {
+                int h = order[next];
+                int[][] directions = new int[next + 1][];
+                int[][] counts = new int[next + 1][];
+                int[][] offsets = new int[next][];
+                for (int k = 0; k <= next; k++)
                 {
-                    placedOffsets[h - 1] = candidate;
-                    string candidateReason;
-                    if (!SubmapMapping.AreCountsValid(placedDirections, placedCounts, placedOffsets, out candidateReason))
-                        continue;
-                    if (bound > 1 && !KeepsBound(loopI, loopJ, holeOffsets, h, candidate, bound)) continue;
-                    offset = candidate;
+                    int loop = order[k];
+                    directions[k] = loopDirections[loop];
+                    counts[k] = loopCounts[loop];
+                    if (k > 0 && k < next) offsets[k - 1] = holeOffsets[loop - 1];
+                }
+                foreach (var candidate in GetCandidateOffsets(targetsI[h], targetsJ[h]))
+                {
+                    offsets[next - 1] = candidate;
+                    if (!SubmapMapping.AreCountsValid(directions, counts, offsets, out _)) continue;
+                    if (bound > 1 && !KeepsBound(loopI, loopJ, order, offsets, next, bound)) continue;
+                    holeOffsets[h - 1] = candidate;
                     break;
                 }
-                if (offset == null)
+                if (holeOffsets[h - 1] != null) next++;
+                else if (next == 1 || promoted[h])
                 {
                     reason = "The lattice of the face has no place for the hole starting at Edge " + firstEdges[h] +
                              " that keeps " + (bound == 1 ? "a cell" : bound + " cells") + " between it and the other " +
@@ -130,9 +180,44 @@ namespace CaeMesh
                     holeOffsets = null;
                     return false;
                 }
-                holeOffsets[h - 1] = offset;
+                else
+                {
+                    promoted[h] = true;
+                    Array.Copy(order, 1, order, 2, next - 1);
+                    order[1] = h;
+                    Array.Clear(holeOffsets, 0, holeOffsets.Length);
+                    next = 1;
+                }
             }
             return true;
+        }
+        /// <summary>
+        /// The grid of the outer loop alone on its nodes, one per element in loop order, and the 2D coordinates of all
+        /// its nodes, the nodes of the loop first.
+        /// </summary>
+        private static SubmapGrid MapOuterLoop(int[] directions, int[] counts, double[][] nodePoints,
+                                               out double[][] points)
+        {
+            int numOfNodes = nodePoints.Length;
+            double[][][] edgeUv = new double[directions.Length][][];
+            double[][][] edgeXyz = new double[directions.Length][][];
+            int first = 0;
+            for (int k = 0; k < directions.Length; k++)
+            {
+                edgeUv[k] = new double[counts[k] + 1][];
+                edgeXyz[k] = new double[counts[k] + 1][];
+                for (int s = 0; s <= counts[k]; s++)
+                {
+                    double[] point = nodePoints[(first + s) % numOfNodes];
+                    edgeUv[k][s] = point;
+                    edgeXyz[k][s] = new double[] { point[0], point[1], 0 };
+                }
+                first += counts[k];
+            }
+            SubmapGrid grid = SubmapMapping.Map(new int[][] { directions }, new double[][][][] { edgeUv },
+                                                new double[][][][] { edgeXyz }, new int[0][], null, false, true, null);
+            points = nodePoints.Concat(grid.InnerUv).ToArray();
+            return grid;
         }
         /// <summary>
         /// Whether the holes of a face find a place with the given counts of its edges, as the balance of the counts
@@ -163,13 +248,11 @@ namespace CaeMesh
                     nodePoints[l] = GetStraightNodePoints(logicalPoints[l], counts[l]);
                     continue;
                 }
-                double[][] circlePoints = GetCircleNodePoints(logicalPoints[l], 4 * counts[l][0]);
-                int[] order = GetRoundLoopOrder(directions[0], counts[0], nodePoints[0], circlePoints);
-                nodePoints[l] = new double[order.Length][];
-                for (int p = 0; p < order.Length; p++) nodePoints[l][p] = circlePoints[order[p]];
+                nodePoints[l] = GetCircleNodePoints(logicalPoints[l], counts[l].Sum());
             }
             int[][] holeOffsets;
-            return TryPlace(face.LoopLogicalEdgeDirections, counts, nodePoints, bound, out holeOffsets, out reason);
+            return TryPlace(directions, counts, nodePoints, bound, loops.Select(loop => loop.IsRound).ToArray(),
+                            out holeOffsets, out _, out reason);
         }
         /// <summary>
         /// The 2D coordinates of the nodes of a loop whose logical edge k runs straight from logicalVertexPoints[k] to
@@ -215,12 +298,10 @@ namespace CaeMesh
         /// order[p] of loopNodePoints, which holds the 2D coordinates of its nodes as they follow each other around it,
         /// in either sense. The outer loop gives the lattice: its logical edges run in outerDirections with outerCounts
         /// elements, through the nodes outerNodePoints, one per element. Every node of the hole and its centre, the mean
-        /// of its nodes, are given their lattice positions by the mean value coordinates interpolation of the lattice
-        /// coordinates of the outer nodes, as the target of a hole is; the logical loop starts at the +i +j corner of
-        /// the square of the hole and runs the way that is clockwise in the lattice, so that its four logical edges of
-        /// a quarter of the nodes each run along -j, -i, +j and +i. The corners are the four nodes, a quarter of the
-        /// nodes apart, whose angles about the centre are nearest to the diagonals of the lattice, by the sum of their
-        /// squares: no corner is told from the others, so the mirror image of a hole gets the mirror image of its
+        /// of its nodes, are located in the mapped cells of the outer loop as they are for placement. The logical loop
+        /// starts at the +i +j corner and runs clockwise along -j, -i, +j and +i. With 4k+2 nodes, the sides have
+        /// k, k+1, k and k+1 intervals. The corners at these offsets minimize the sum of the squared angular errors from the
+        /// diagonals: no corner is told from the others, so the mirror image of a hole gets the mirror image of its
         /// square. A hole that is its own mirror image with a node in the plane and an odd number of elements on a side
         /// of its square has two such squares, turned either way by the same angle: the one is taken that is turned
         /// the way the place of the hole in the lattice box of the outer loop tells, which is the other way in a
@@ -234,8 +315,17 @@ namespace CaeMesh
             int[] outerI;
             int[] outerJ;
             GetLatticeCoordinates(outerDirections, outerCounts, out outerI, out outerJ);
-            double[][] outerValues = new double[outerI.Length][];
-            for (int p = 0; p < outerValues.Length; p++) outerValues[p] = new double[] { outerI[p], outerJ[p] };
+            double[][] points;
+            SubmapGrid grid = MapOuterLoop(outerDirections, outerCounts, outerNodePoints, out points);
+            SubmapCellLocator locator = new SubmapCellLocator(grid, points);
+            double[][] positions = locator.GetPositions(loopNodePoints);
+            int[] order = positions == null ? null : GetRoundLoopOrder(locator, outerI, outerJ, loopNodePoints, positions);
+            if (order == null) throw new CaeException("The round hole lies in no cell of the grid of the outer loop.");
+            return order;
+        }
+        private static int[] GetRoundLoopOrder(SubmapCellLocator locator, int[] outerI, int[] outerJ,
+                                               double[][] loopNodePoints, double[][] positions)
+        {
             int n = loopNodePoints.Length;
             double[] centre = new double[2];
             foreach (var point in loopNodePoints)
@@ -245,29 +335,33 @@ namespace CaeMesh
             }
             centre[0] /= n;
             centre[1] /= n;
-            double[] target = InterpolateMeanValue(outerNodePoints, outerValues, centre);
+            double[] target = locator.GetPosition(centre);
+            if (target == null) return null;
             double[] angles = new double[n];
             for (int p = 0; p < n; p++)
             {
-                double[] position = InterpolateMeanValue(outerNodePoints, outerValues, loopNodePoints[p]);
+                double[] position = positions[p];
                 angles[p] = Math.Atan2(position[1] - target[1], position[0] - target[0]);
             }
             double sumOfTurns = 0;
             for (int p = 0; p < n; p++) sumOfTurns += GetWrappedAngle(angles[(p + 1) % n] - angles[p]);
             int step = sumOfTurns > 0 ? -1 : 1;
             // How far the corners of the square that starts at each node lie from the diagonals of the lattice
-            int numOfCorners = n % 4 == 0 ? 4 : 1;
+            int numOfCorners = n % 2 == 0 ? 4 : 1;
+            int[] sides = SubmapFace.GetRoundSideCounts(n);
             double[] deviations = new double[n];
             double[] sums = new double[n];
             double least = double.PositiveInfinity;
             for (int p = 0; p < n; p++)
             {
                 deviations[p] = GetWrappedAngle(angles[p] - 0.25 * Math.PI);
+                int offset = 0;
                 for (int k = 0; k < numOfCorners; k++)
                 {
-                    int corner = ((p + step * k * (n / 4)) % n + n) % n;
+                    int corner = ((p + step * offset) % n + n) % n;
                     double deviation = GetWrappedAngle(angles[corner] - (0.25 - 0.5 * k) * Math.PI);
                     sums[p] += deviation * deviation;
+                    offset += sides[k];
                 }
                 least = Math.Min(least, sums[p]);
             }
@@ -286,6 +380,21 @@ namespace CaeMesh
             int[] order = new int[n];
             for (int p = 0; p < n; p++) order[p] = ((start + step * p) % n + n) % n;
             return order;
+        }
+        // Each side includes both its corner nodes, including the first corner again at the end of the fourth side.
+        internal static T[][] GetRoundSides<T>(T[] nodes, int[] order)
+        {
+            int[] counts = SubmapFace.GetRoundSideCounts(order.Length);
+            int offset = 0;
+            T[][] sides = new T[4][];
+            for (int k = 0; k < sides.Length; k++)
+            {
+                int count = counts[k];
+                sides[k] = new T[count + 1];
+                for (int i = 0; i <= count; i++) sides[k][i] = nodes[order[(offset + i) % order.Length]];
+                offset += count;
+            }
+            return sides;
         }
         /// <summary>
         /// The angle brought into -π to π.
@@ -416,15 +525,18 @@ namespace CaeMesh
             return target - lower > 0.5 + OffsetTieTolerance ? lower + 1 : lower;
         }
         /// <summary>
-        /// Whether hole h at the offset keeps at least the bound of cells, by the lattice distance along i or j,
+        /// Whether the next hole keeps at least the bound of cells, by the lattice distance along i or j,
         /// whichever is larger, between its nodes and those of the outer loop and of the holes placed before it.
         /// </summary>
-        private static bool KeepsBound(int[][] loopI, int[][] loopJ, int[][] holeOffsets, int h, int[] offset, int bound)
+        private static bool KeepsBound(int[][] loopI, int[][] loopJ, int[] order, int[][] offsets, int next, int bound)
         {
-            for (int l = 0; l < h; l++)
+            int h = order[next];
+            int[] offset = offsets[next - 1];
+            for (int k = 0; k < next; k++)
             {
-                int offsetI = l == 0 ? 0 : holeOffsets[l - 1][0];
-                int offsetJ = l == 0 ? 0 : holeOffsets[l - 1][1];
+                int l = order[k];
+                int offsetI = k == 0 ? 0 : offsets[k - 1][0];
+                int offsetJ = k == 0 ? 0 : offsets[k - 1][1];
                 for (int p = 0; p < loopI[h].Length; p++)
                 {
                     int i = loopI[h][p] + offset[0];

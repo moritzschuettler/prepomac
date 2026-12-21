@@ -69,8 +69,9 @@ namespace CaeMesh
         {
             if (faceId >= vis.CellIdsByFace.Length || vis.FaceEdgeIds[faceId] == null) return null;
             int seamEdgeId;
-            if (!vis.IsSurfaceACylinderLike(faceId, out seamEdgeId)) return null;
-            int[] rimEdgeIds = vis.FaceEdgeIds[faceId].Distinct().Where(edgeId => edgeId != seamEdgeId).ToArray();
+            int[] faceEdgeIds = TransfiniteFaceDetector.GetBoundaryEdgeIds(vis, faceId);
+            if (!vis.IsSurfaceACylinderLike(faceEdgeIds, out seamEdgeId)) return null;
+            int[] rimEdgeIds = faceEdgeIds.Distinct().Where(edgeId => edgeId != seamEdgeId).ToArray();
             double faceSize = Math.Sqrt(Math.Max(0, vis.FaceAreas[faceId]));
             foreach (var edgeId in rimEdgeIds.Concat(new int[] { seamEdgeId }))
             {

@@ -69,6 +69,7 @@ namespace CaeMesh
         [PmxKey(20)] private bool _twoD;                                     //ISerializable
         [PmxKey(21)] private Color _color;                                   //ISerializable
         [NonSerialized] private Vec3D _center;
+        [NonSerialized] private int _centerLengthUnitId;
         [NonSerialized] private Vec3D _dx;
         [NonSerialized] private Vec3D _dy;
         [NonSerialized] private Vec3D _dz;
@@ -264,6 +265,7 @@ namespace CaeMesh
             Vec3D p3 = new Vec3D(PointXY());
             // Center
             _center = p1;
+            _centerLengthUnitId = StringLengthConverter.UnitId;
             // Direction x
             _dx = p2 - p1;
             _dx.Normalize();
@@ -328,7 +330,7 @@ namespace CaeMesh
             //
             _nameVisible = true;
             _twoD = false;
-            _color = Color.Yellow;
+            _color = Color.Gold;
             //
             EquationChanged();
         }
@@ -369,9 +371,11 @@ namespace CaeMesh
         {
             Clear();
         }
+        // The center is in the length unit of the converter, which follows the unit system of the model or of the
+        // results; one computed under another unit, as while a file is opened, is computed again
         public Vec3D Center()
         {
-            if (_center == null) EquationChanged();
+            if (_center == null || _centerLengthUnitId != StringLengthConverter.UnitId) EquationChanged();
             return _center;
         }
         public double[] PointX()

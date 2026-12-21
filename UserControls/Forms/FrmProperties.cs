@@ -207,5 +207,17 @@ namespace UserControls
             throw new CaeException("The selected "+ messageName + " name already exists. " +
                 "Uppercase and lowercase letters are regarded as equal.");
         }
+        // A node set, an element set and a surface that already has a reserved name keeps it
+        public static void CheckRegionName(string nameToEdit, string newName, ICollection<string> existingNames,
+                                           string messageName)
+        {
+            if (newName != nameToEdit)
+            {
+                string error = CaeMesh.FeMesh.GetReservedNameError(newName);
+                if (error != null) throw new CaeException(error);
+            }
+            //
+            CheckName(nameToEdit, newName, existingNames, messageName);
+        }
     }
 }

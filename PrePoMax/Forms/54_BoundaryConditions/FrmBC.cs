@@ -19,7 +19,8 @@ using CaeMesh;
 
 namespace PrePoMax.Forms
 {
-    class FrmBC : UserControls.FrmPropertyListView, IFormBase, IFormItemSetDataParent, IFormHighlight
+    class FrmBC : UserControls.FrmPropertyListView, IFormBase, IFormItemSetDataParent, IFormHighlight,
+                  IFormSymbolItemPick
     {
         // Variables                                                                                                                
         private string[] _boundaryConditionNames;
@@ -368,7 +369,7 @@ namespace PrePoMax.Forms
                                        string[] distributionNames, string[] amplitudeNames, string[] coordinateSystemNames)
         {
             Step step = _controller.GetStep(_stepName);
-            System.Drawing.Color color = _controller.Settings.Pre.BoundaryConditionSymbolColor;
+            System.Drawing.Color color = _controller.Settings.Color.BoundaryConditionSymbolColor;
             bool twoD = _controller.Model.Properties.ModelSpace.IsTwoD();
             bool complex = step is SteadyStateDynamicsStep;
             // Populate list view
@@ -463,7 +464,7 @@ namespace PrePoMax.Forms
         }
         private void ShowHideSelectionForm()
         {
-            if (BoundaryCondition != null && BoundaryCondition.RegionType == RegionTypeEnum.Selection)
+            if (BoundaryCondition != null && _viewBc.IsRegionPickedInView())
                 ItemSetDataEditor.SelectionForm.ShowIfHidden(this.Owner);
             else
                 ItemSetDataEditor.SelectionForm.Hide();
@@ -472,7 +473,7 @@ namespace PrePoMax.Forms
         }
         private void SetSelectItem()
         {
-            if (BoundaryCondition != null && BoundaryCondition.RegionType == RegionTypeEnum.Selection)
+            if (BoundaryCondition != null && _viewBc.IsRegionPickedInView())
             {
                 if (BoundaryCondition is null) { }
                 else if (BoundaryCondition is FixedBC) _controller.SetSelectItemToGeometry();
@@ -495,6 +496,8 @@ namespace PrePoMax.Forms
         //
         public void SelectionChanged(int[] ids)
         {
+            if (BoundaryCondition != null && _viewBc.SetRegionToPickedSelection(ids)) ShowHideSelectionForm();
+            //
             if (BoundaryCondition != null && BoundaryCondition.RegionType == RegionTypeEnum.Selection)
             {
                 if (BoundaryCondition is FixedBC || BoundaryCondition is DisplacementRotation ||
@@ -516,6 +519,25 @@ namespace PrePoMax.Forms
         public void Highlight()
         {
             if (!_closing) HighlightBoundaryCondition();
+        }
+        // IFormSymbolItemPick
+        public bool PickSymbolItem(NamedClass item, Keys modifierKeys)
+        {
+            BoundaryCondition boundaryCondition = BoundaryCondition;
+            if (boundaryCondition == null) return false;
+            //
+            if (item is FeReferencePoint && _viewBc.SetRegionToPickedReferencePoint(item.Name)) ShowHideSelectionForm();
+            else if (item is CoordinateSystem &&
+                     _viewBc.DynamicCustomTypeDescriptor.GetProperty(nameof(_viewBc.CoordinateSystemName)).IsBrowsable)
+                _viewBc.CoordinateSystemName =
+                    SymbolItemPick.GetCoordinateSystemNameAfterPick(_viewBc.CoordinateSystemName,
+                                                                    item.Name, modifierKeys);
+            else return false;
+            //
+            propertyGrid.Refresh();
+            _propertyItemChanged = true;
+            Highlight();
+            return true;
         }
         // IFormItemSetDataParent
         public bool IsSelectionGeometryBased()

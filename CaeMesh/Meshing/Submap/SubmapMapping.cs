@@ -9,6 +9,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using CaeGlobals;
 
 namespace CaeMesh
@@ -36,6 +37,18 @@ namespace CaeMesh
     /// When the grid still folds but the start did not, the start is relaxed by steps that never fold a quad.
     /// On request a lattice whose boundary nodes already lie on straight perpendicular lines takes its inner nodes at
     /// the crossings of those lines and is not smoothed, so that it keeps its right angles under uneven spacing.
+    /// Also on request any other lattice takes its inner nodes where its two lattice lines through each cross, each
+    /// the straight line between the two boundary nodes it ends on, and is not smoothed either, when no quad corner
+    /// of that grid is below MinStraightGridQuality: where the boundary nodes face each other the lines then stay
+    /// straight and at right angles up to a hole or a fillet, which the smoothing would bend all over the face to
+    /// even the quads out. The lines pass through a loop that is given as free, as the nodes a ring around a round
+    /// hole is laid on, which the caller places after the lines: such a loop ends no line, and the quads at its nodes
+    /// are not judged.
+    /// Where those straight lines run out of the face past a curved edge, as past a half hole on a side, or give a
+    /// poorer grid, and no loop is free, the smoothed grid is blended into lines bent by the curved edges alone, laid
+    /// straight over their chords and moved onto them as a transfinite map moves them: the smoothed grid is kept at a
+    /// curved edge, the bent lines a few times its depth away from it, so that the lines round the edge and run
+    /// straight beyond it (TryGetBentLinePoints, BlendBentLines).
     /// The arithmetic is plain and ordered, so that a port gives the same grid.
     /// </summary>
     public static class SubmapMapping
@@ -45,6 +58,10 @@ namespace CaeMesh
         private const double WinslowTolerance = 1E-6;
         private const double AlignedCoordinateTolerance = 1E-7;
         private const double MinAlignedGridQuality = 0.999999;
+        internal const double MinStraightGridQuality = 0.5;
+        private const double BentLineReach = 3;
+        private const double BentLineMinShift = 0.01;
+        private const double MaxBentLineQualityLoss = 0.05;
         private static readonly int[] DirectionI = new int[] { 1, 0, -1, 0 };
         private static readonly int[] DirectionJ = new int[] { 0, 1, 0, -1 };
 
@@ -283,10 +300,15 @@ namespace CaeMesh
         public static SubmapGrid Map(int[][] loopDirections, double[][][][] loopUv, double[][][][] loopXyz,
                                      int[][] holeOffsets, Func<double[], double[]> evaluate)
         {
-            return Map(loopDirections, loopUv, loopXyz, holeOffsets, evaluate, false);
+            return Map(loopDirections, loopUv, loopXyz, holeOffsets, evaluate, false, false, null);
         }
+        /// <summary>
+        /// With maxNumOfSweeps above zero the condition energy of the grid is lowered by at most that many sweeps, as a
+        /// trial grid that only ranks a layout needs.
+        /// </summary>
         internal static SubmapGrid Map(int[][] loopDirections, double[][][][] loopUv, double[][][][] loopXyz,
-                                       int[][] holeOffsets, Func<double[], double[]> evaluate, bool keepOrthogonal)
+                                       int[][] holeOffsets, Func<double[], double[]> evaluate, bool keepOrthogonal,
+                                       bool keepStraight, bool[] freeLoops, int maxNumOfSweeps = 0)
         {
             int numOfLoops = loopDirections == null ? 0 : loopDirections.Length;
             if (numOfLoops == 0 || loopUv == null || loopXyz == null || loopUv.Length != numOfLoops ||
@@ -335,6 +357,8 @@ namespace CaeMesh
             int[] boundaryJ = new int[numOfBoundaryNodes];
             double[][] boundaryUv = new double[numOfBoundaryNodes][];
             int[] nextNodeIds = new int[numOfBoundaryNodes];
+            bool[] freeNodes = null;
+            List<int[]> boundaryEdges = new List<int[]>();
             int minI = 0;
             int minJ = 0;
             int id = 0;
@@ -343,14 +367,17 @@ namespace CaeMesh
                 int ci = l == 0 ? 0 : holeOffsets[l - 1][0];
                 int cj = l == 0 ? 0 : holeOffsets[l - 1][1];
                 int loopStart = id;
+                if (freeLoops != null && freeLoops[l] && freeNodes == null) freeNodes = new bool[numOfBoundaryNodes];
                 for (int k = 0; k < loopCounts[l].Length; k++)
                 {
+                    boundaryEdges.Add(Enumerable.Range(id, loopCounts[l][k] + 1).ToArray());
                     for (int s = 0; s < loopCounts[l][k]; s++)
                     {
                         boundaryI[id] = ci;
                         boundaryJ[id] = cj;
                         boundaryUv[id] = loopUv[l][k][s];
                         nextNodeIds[id] = id + 1;
+                        if (freeNodes != null) freeNodes[id] = freeLoops[l];
                         minI = Math.Min(minI, ci);
                         minJ = Math.Min(minJ, cj);
                         ci += DirectionI[loopDirections[l][k]];
@@ -359,6 +386,7 @@ namespace CaeMesh
                     }
                 }
                 nextNodeIds[id - 1] = loopStart;
+                boundaryEdges[boundaryEdges.Count - 1][loopCounts[l][loopCounts[l].Length - 1]] = loopStart;
             }
             int width = 0;
             int height = 0;
@@ -444,7 +472,20 @@ namespace CaeMesh
             bool aligned = keepOrthogonal && TrySetOrthogonalPoints(points, nodeIds, boundaryI, boundaryJ, nextNodeIds,
                                                                      rowLength, height) &&
                            QuadSmoothing.GetMinScaledJacobian(points, quadArray, orientation) >= MinAlignedGridQuality;
-            if (!aligned)
+            int[][] fixedQuads = freeNodes == null ? quadArray :
+                                 quadArray.Where(quad => quad.All(node => node >= numOfBoundaryNodes || !freeNodes[node]))
+                                          .ToArray();
+            bool straight = !aligned && keepStraight &&
+                            TrySetStraightLinePoints(points, nodeIds, numOfBoundaryNodes, rowLength, height,
+                                                     freeNodes) &&
+                            QuadSmoothing.GetMinScaledJacobian(points, fixedQuads, orientation) >=
+                            MinStraightGridQuality;
+            double[][] bentPoints = null;
+            double[] smoothShares = null;
+            bool bent = !aligned && !straight && keepStraight && freeNodes == null &&
+                        TryGetBentLinePoints(points, nodeIds, logical, numOfBoundaryNodes, rowLength, height,
+                                             boundaryEdges, out bentPoints, out smoothShares);
+            if (!aligned && !straight)
             {
                 SetLatticeLinePoints(points, nodeIds, logical, numOfBoundaryNodes, rowLength, height);
                 int[][] neighbours = ThreeBlockMapping.GetNeighbours(numOfNodes, quads);
@@ -460,17 +501,26 @@ namespace CaeMesh
                 if (QuadSmoothing.CountFoldedElements(points, quadArray, orientation) > 0)
                     QuadSmoothing.Untangle(points, neighbours, quadArray, cornerStart, cornerQuads, cornerIndices,
                                            numOfBoundaryNodes, orientation);
-                QuadSmoothing.LowerConditionEnergy(points, neighbours, quadArray, cornerStart, cornerQuads,
-                                                   cornerIndices, numOfBoundaryNodes, orientation);
+                if (maxNumOfSweeps > 0)
+                    QuadSmoothing.LowerConditionEnergy(points, neighbours, quadArray, cornerStart, cornerQuads,
+                                                       cornerIndices, numOfBoundaryNodes, orientation, maxNumOfSweeps);
+                else QuadSmoothing.LowerConditionEnergy(points, neighbours, quadArray, cornerStart, cornerQuads,
+                                                        cornerIndices, numOfBoundaryNodes, orientation);
                 numOfFoldedQuads = QuadSmoothing.CountFoldedElements(points, quadArray, orientation);
                 if (numOfFoldedQuads > 0 && numOfStartFolds == 0)
                 {
                     QuadSmoothing.RelaxWithoutFolding(start, neighbours, quadArray, numOfBoundaryNodes, orientation);
-                    QuadSmoothing.LowerConditionEnergy(start, neighbours, quadArray, cornerStart, cornerQuads,
-                                                       cornerIndices, numOfBoundaryNodes, orientation);
+                    if (maxNumOfSweeps > 0)
+                        QuadSmoothing.LowerConditionEnergy(start, neighbours, quadArray, cornerStart, cornerQuads,
+                                                           cornerIndices, numOfBoundaryNodes, orientation,
+                                                           maxNumOfSweeps);
+                    else QuadSmoothing.LowerConditionEnergy(start, neighbours, quadArray, cornerStart, cornerQuads,
+                                                            cornerIndices, numOfBoundaryNodes, orientation);
                     points = start;
                     numOfFoldedQuads = QuadSmoothing.CountFoldedElements(points, quadArray, orientation);
                 }
+                if (bent && numOfFoldedQuads == 0)
+                    BlendBentLines(points, bentPoints, smoothShares, numOfBoundaryNodes, quadArray, orientation);
             }
             //
             double[][] innerUv = new double[numOfInnerNodes][];
@@ -494,7 +544,8 @@ namespace CaeMesh
             }
             return new SubmapGrid(edgeDirectionList.ToArray(), edgeCountList.ToArray(), loopNumOfEdges, logical.ToArray(),
                                   innerUv, innerXyz, quadArray, numOfFoldedQuads,
-                                  QuadSmoothing.GetMinScaledJacobian(points, quadArray, orientation));
+                                  QuadSmoothing.GetMinScaledJacobian(points, quadArray, orientation),
+                                  aligned || straight);
         }
         /// <summary>
         /// Places every inner node at the crossing of its two lattice lines when the two boundary nodes each of them ends
@@ -540,14 +591,14 @@ namespace CaeMesh
             int numOfInnerNodes = points.Length - numOfBoundaryNodes;
             int[] first = new int[numOfInnerNodes];
             int[] last = new int[numOfInnerNodes];
-            SetLineEndsAlongI(nodeIds, numOfBoundaryNodes, rowLength, height, first, last);
+            SetLineEndsAlongI(nodeIds, numOfBoundaryNodes, rowLength, height, first, last, null);
             double[] innerY = new double[numOfInnerNodes];
             for (int n = 0; n < numOfInnerNodes; n++)
             {
                 if (first[n] < 0 || last[n] < 0 || Math.Abs(y[first[n]] - y[last[n]]) > tolerance) return false;
                 innerY[n] = y[first[n]];
             }
-            SetLineEndsAlongJ(nodeIds, numOfBoundaryNodes, rowLength, height, first, last);
+            SetLineEndsAlongJ(nodeIds, numOfBoundaryNodes, rowLength, height, first, last, null);
             for (int n = 0; n < numOfInnerNodes; n++)
             {
                 if (first[n] < 0 || last[n] < 0 || Math.Abs(x[first[n]] - x[last[n]]) > tolerance) return false;
@@ -559,6 +610,155 @@ namespace CaeMesh
             return true;
         }
         /// <summary>
+        /// Places every inner node where its two lattice lines cross, each the straight line between the two boundary
+        /// nodes it ends on. False when the two lines of a node do not cross between their ends.
+        /// </summary>
+        private static bool TrySetStraightLinePoints(double[][] points, int[] nodeIds, int numOfBoundaryNodes,
+                                                     int rowLength, int height, bool[] freeNodes)
+        {
+            int numOfInnerNodes = points.Length - numOfBoundaryNodes;
+            int[] firstI = new int[numOfInnerNodes];
+            int[] lastI = new int[numOfInnerNodes];
+            int[] firstJ = new int[numOfInnerNodes];
+            int[] lastJ = new int[numOfInnerNodes];
+            SetLineEndsAlongI(nodeIds, numOfBoundaryNodes, rowLength, height, firstI, lastI, freeNodes);
+            SetLineEndsAlongJ(nodeIds, numOfBoundaryNodes, rowLength, height, firstJ, lastJ, freeNodes);
+            for (int n = 0; n < numOfInnerNodes; n++)
+            {
+                if (firstI[n] < 0 || lastI[n] < 0 || firstJ[n] < 0 || lastJ[n] < 0) return false;
+                double[] a = points[firstI[n]];
+                double[] c = points[firstJ[n]];
+                double ux = points[lastI[n]][0] - a[0];
+                double uy = points[lastI[n]][1] - a[1];
+                double vx = points[lastJ[n]][0] - c[0];
+                double vy = points[lastJ[n]][1] - c[1];
+                double determinant = ux * vy - uy * vx;
+                if (determinant == 0) return false;
+                double t = ((c[0] - a[0]) * vy - (c[1] - a[1]) * vx) / determinant;
+                double s = ((c[0] - a[0]) * uy - (c[1] - a[1]) * ux) / determinant;
+                if (!(t > 0 && t < 1 && s > 0 && s < 1)) return false;
+                points[numOfBoundaryNodes + n] = new double[] { a[0] + t * ux, a[1] + t * uy };
+            }
+            return true;
+        }
+        /// <summary>
+        /// The grid of lattice lines bent by the curved edges alone, and for every inner node the share of the smoothed
+        /// grid it keeps when the two are blended (BlendBentLines). Every boundary node of a curved edge is laid on the
+        /// chord of its edge at its share of the length of the edge, the inner nodes where the straight lattice lines
+        /// between those nodes cross (TrySetStraightLinePoints), and each inner node is then moved by the shifts of the
+        /// two ends of each of its lines from the chord to the edge, each falling linearly along the line to none at
+        /// its other end, as a transfinite map moves it. The smoothed grid keeps all of a node at a curved edge and none
+        /// beyond BentLineReach times the largest distance of the edge from its chord, the share falling without a kink
+        /// at either. False when no edge is curved or the lines over the chords do not cross between their ends.
+        /// </summary>
+        private static bool TryGetBentLinePoints(double[][] points, int[] nodeIds, List<int[]> logical,
+                                                 int numOfBoundaryNodes, int rowLength, int height,
+                                                 List<int[]> boundaryEdges, out double[][] bentPoints,
+                                                 out double[] smoothShares)
+        {
+            bentPoints = new double[points.Length][];
+            smoothShares = null;
+            List<int> curvedNodes = new List<int>();
+            List<double> reaches = new List<double>();
+            foreach (int[] edge in boundaryEdges)
+            {
+                int numOfSegments = edge.Length - 1;
+                double[] lengths = new double[edge.Length];
+                for (int s = 1; s < edge.Length; s++)
+                    lengths[s] = lengths[s - 1] + GetDistance(points[edge[s - 1]], points[edge[s]]);
+                double[] a = points[edge[0]];
+                double[] b = points[edge[numOfSegments]];
+                double maxShift = 0;
+                for (int s = 0; s < numOfSegments; s++)
+                {
+                    double share = lengths[numOfSegments] > 0 ? lengths[s] / lengths[numOfSegments] : 0;
+                    bentPoints[edge[s]] = new double[] { a[0] + (b[0] - a[0]) * share, a[1] + (b[1] - a[1]) * share };
+                    maxShift = Math.Max(maxShift, GetDistance(points[edge[s]], bentPoints[edge[s]]));
+                }
+                if (!(maxShift > BentLineMinShift * lengths[numOfSegments])) continue;
+                foreach (int node in edge)
+                {
+                    curvedNodes.Add(node);
+                    reaches.Add(BentLineReach * maxShift);
+                }
+            }
+            if (curvedNodes.Count == 0) return false;
+            if (!TrySetStraightLinePoints(bentPoints, nodeIds, numOfBoundaryNodes, rowLength, height, null))
+                return false;
+            int numOfInnerNodes = points.Length - numOfBoundaryNodes;
+            int[][] lineEnds = new int[4][];
+            for (int e = 0; e < 4; e++) lineEnds[e] = new int[numOfInnerNodes];
+            SetLineEndsAlongI(nodeIds, numOfBoundaryNodes, rowLength, height, lineEnds[0], lineEnds[1], null);
+            SetLineEndsAlongJ(nodeIds, numOfBoundaryNodes, rowLength, height, lineEnds[2], lineEnds[3], null);
+            smoothShares = new double[numOfInnerNodes];
+            double[][] movedPoints = new double[numOfInnerNodes][];
+            for (int n = 0; n < numOfInnerNodes; n++)
+            {
+                double[] chordPoint = bentPoints[numOfBoundaryNodes + n];
+                double nearest = double.MaxValue;
+                for (int c = 0; c < curvedNodes.Count; c++)
+                    nearest = Math.Min(nearest, GetDistance(chordPoint, bentPoints[curvedNodes[c]]) / reaches[c]);
+                smoothShares[n] = GetSmoothShare(nearest);
+                int[] at = logical[numOfBoundaryNodes + n];
+                double x = chordPoint[0];
+                double y = chordPoint[1];
+                for (int e = 0; e < 4; e++)
+                {
+                    int end = lineEnds[e][n];
+                    int axis = e < 2 ? 0 : 1;
+                    double share = 1 - (double)Math.Abs(at[axis] - logical[end][axis]) /
+                                       Math.Abs(logical[lineEnds[e ^ 1][n]][axis] - logical[end][axis]);
+                    x += share * (points[end][0] - bentPoints[end][0]);
+                    y += share * (points[end][1] - bentPoints[end][1]);
+                }
+                movedPoints[n] = new double[] { x, y };
+            }
+            for (int b = 0; b < numOfBoundaryNodes; b++) bentPoints[b] = points[b];
+            for (int n = 0; n < numOfInnerNodes; n++) bentPoints[numOfBoundaryNodes + n] = movedPoints[n];
+            return true;
+        }
+        /// <summary>
+        /// Blends the smoothed grid into the grid of lattice lines bent by the curved edges alone, every inner node by
+        /// its share (TryGetBentLinePoints), so that the lattice lines follow a curved edge beside it and run straight
+        /// away from it. False, the points left as they were, when the blend folds, has a quad corner below
+        /// MinStraightGridQuality or loses more than MaxBentLineQualityLoss of the worst corner of the smoothed grid.
+        /// </summary>
+        private static bool BlendBentLines(double[][] points, double[][] bentPoints, double[] smoothShares,
+                                           int numOfBoundaryNodes, int[][] quads, double orientation)
+        {
+            double[][] blended = (double[][])points.Clone();
+            for (int n = 0; n < smoothShares.Length; n++)
+            {
+                double[] smoothed = points[numOfBoundaryNodes + n];
+                double[] bent = bentPoints[numOfBoundaryNodes + n];
+                double share = smoothShares[n];
+                blended[numOfBoundaryNodes + n] = new double[] { bent[0] + share * (smoothed[0] - bent[0]),
+                                                                 bent[1] + share * (smoothed[1] - bent[1]) };
+            }
+            double quality = QuadSmoothing.GetMinScaledJacobian(blended, quads, orientation);
+            if (QuadSmoothing.CountFoldedElements(blended, quads, orientation) > 0 ||
+                !(quality >= MinStraightGridQuality) ||
+                !(quality >= QuadSmoothing.GetMinScaledJacobian(points, quads, orientation) - MaxBentLineQualityLoss))
+                return false;
+            for (int n = numOfBoundaryNodes; n < points.Length; n++) points[n] = blended[n];
+            return true;
+        }
+        /// <summary>
+        /// The share of the smoothed grid a node keeps a share t of the reach away from a curved edge: all of it at the
+        /// edge and none beyond the reach, falling without a kink at either.
+        /// </summary>
+        private static double GetSmoothShare(double t)
+        {
+            if (!(t < 1)) return 0;
+            return (1 - t) * (1 - t) * (1 + 2 * t);
+        }
+        private static double GetDistance(double[] a, double[] b)
+        {
+            double dx = b[0] - a[0];
+            double dy = b[1] - a[1];
+            return Math.Sqrt(dx * dx + dy * dy);
+        }
+        /// <summary>
         /// Places every inner node at the mean of the two lattice lines through it, along i and along j, each a straight
         /// line between the two boundary nodes it ends on, divided by the lattice distance.
         /// </summary>
@@ -568,12 +768,12 @@ namespace CaeMesh
             int numOfInnerNodes = points.Length - numOfBoundaryNodes;
             int[] first = new int[numOfInnerNodes];
             int[] last = new int[numOfInnerNodes];
-            SetLineEndsAlongI(nodeIds, numOfBoundaryNodes, rowLength, height, first, last);
+            SetLineEndsAlongI(nodeIds, numOfBoundaryNodes, rowLength, height, first, last, null);
             double[][] alongI = new double[numOfInnerNodes][];
             for (int n = 0; n < numOfInnerNodes; n++)
                 alongI[n] = Interpolate(points[first[n]], points[last[n]], logical[first[n]][0],
                                         logical[last[n]][0], logical[numOfBoundaryNodes + n][0]);
-            SetLineEndsAlongJ(nodeIds, numOfBoundaryNodes, rowLength, height, first, last);
+            SetLineEndsAlongJ(nodeIds, numOfBoundaryNodes, rowLength, height, first, last, null);
             for (int n = 0; n < numOfInnerNodes; n++)
             {
                 double[] alongJ = Interpolate(points[first[n]], points[last[n]], logical[first[n]][1],
@@ -586,42 +786,43 @@ namespace CaeMesh
         /// For every inner node the two boundary nodes its lattice line along i ends on, towards -i and towards +i.
         /// </summary>
         private static void SetLineEndsAlongI(int[] nodeIds, int numOfBoundaryNodes, int rowLength, int height,
-                                              int[] first, int[] last)
+                                              int[] first, int[] last, bool[] freeNodes)
         {
             for (int j = 0; j <= height; j++)
             {
                 int boundaryNode = -1;
                 for (int i = 0; i < rowLength; i++) boundaryNode = SetLineEnd(nodeIds[j * rowLength + i], boundaryNode,
-                                                                             numOfBoundaryNodes, first);
+                                                                             numOfBoundaryNodes, first, freeNodes);
                 boundaryNode = -1;
                 for (int i = rowLength - 1; i >= 0; i--) boundaryNode = SetLineEnd(nodeIds[j * rowLength + i], boundaryNode,
-                                                                                  numOfBoundaryNodes, last);
+                                                                                  numOfBoundaryNodes, last, freeNodes);
             }
         }
         /// <summary>
         /// For every inner node the two boundary nodes its lattice line along j ends on, towards -j and towards +j.
         /// </summary>
         private static void SetLineEndsAlongJ(int[] nodeIds, int numOfBoundaryNodes, int rowLength, int height,
-                                              int[] first, int[] last)
+                                              int[] first, int[] last, bool[] freeNodes)
         {
             for (int i = 0; i < rowLength; i++)
             {
                 int boundaryNode = -1;
                 for (int j = 0; j <= height; j++) boundaryNode = SetLineEnd(nodeIds[j * rowLength + i], boundaryNode,
-                                                                           numOfBoundaryNodes, first);
+                                                                           numOfBoundaryNodes, first, freeNodes);
                 boundaryNode = -1;
                 for (int j = height; j >= 0; j--) boundaryNode = SetLineEnd(nodeIds[j * rowLength + i], boundaryNode,
-                                                                           numOfBoundaryNodes, last);
+                                                                           numOfBoundaryNodes, last, freeNodes);
             }
         }
         /// <summary>
         /// Walking along a lattice line, records for an inner node the last boundary node passed, and returns the last
-        /// boundary node passed so far.
+        /// boundary node passed so far. A free boundary node is passed as if it was not there.
         /// </summary>
-        private static int SetLineEnd(int nodeId, int boundaryNode, int numOfBoundaryNodes, int[] lineEnds)
+        private static int SetLineEnd(int nodeId, int boundaryNode, int numOfBoundaryNodes, int[] lineEnds,
+                                      bool[] freeNodes)
         {
             if (nodeId < 0) return boundaryNode;
-            if (nodeId < numOfBoundaryNodes) return nodeId;
+            if (nodeId < numOfBoundaryNodes) return freeNodes != null && freeNodes[nodeId] ? boundaryNode : nodeId;
             lineEnds[nodeId - numOfBoundaryNodes] = boundaryNode;
             return boundaryNode;
         }

@@ -83,15 +83,15 @@ namespace PrePoMax.Forms
         }
         //
         [CategoryAttribute("Quad generation")]
-        [OrderedDisplayName(2, 10, "Transfinite threshold angle")]
-        [DescriptionAttribute("Faces with a corner angle larger than the threshold angle or smaller than 180° minus " +
-                              "the threshold angle are meshed without the transfinite structure.")]
+        [OrderedDisplayName(2, 10, "Transfinite min angle")]
+        [DescriptionAttribute("Faces with a corner angle smaller than the minimum angle or larger than 180° minus the " +
+                              "minimum angle are meshed without the transfinite structure.")]
         [TypeConverter(typeof(StringAngleDegConverter))]
         [Id(3, 5)]
-        public double TransfiniteAngleDeg
+        public double TransfiniteMinAngleDeg
         {
-            get { return _shellQuadWild.TransfiniteAngleDeg; }
-            set { _shellQuadWild.TransfiniteAngleDeg = value; }
+            get { return _shellQuadWild.TransfiniteMinAngleDeg; }
+            set { _shellQuadWild.TransfiniteMinAngleDeg = value; }
         }
         //
         [CategoryAttribute("Quad generation")]
@@ -271,7 +271,7 @@ namespace PrePoMax.Forms
             _dctd.GetProperty(nameof(Smooth)).SetIsBrowsable(visible);
             _dctd.GetProperty(nameof(TransfiniteThreeSided)).SetIsBrowsable(visible);
             _dctd.GetProperty(nameof(TransfiniteFourSided)).SetIsBrowsable(visible);
-            _dctd.GetProperty(nameof(TransfiniteAngleDeg)).SetIsBrowsable(visible &&
+            _dctd.GetProperty(nameof(TransfiniteMinAngleDeg)).SetIsBrowsable(visible &&
                 (_shellQuadWild.IsTransfiniteThreeSided || _shellQuadWild.TransfiniteFourSided));
             // Turn off debugging
             _dctd.GetProperty(nameof(KeepFilesOnFailure)).SetIsBrowsable(false);

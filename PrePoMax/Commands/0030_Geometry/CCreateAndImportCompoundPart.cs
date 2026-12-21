@@ -26,26 +26,37 @@ namespace PrePoMax.Commands
     {
         // Variables                                                                                                                
         [PmxKey(0)] private string[] _partNames;
+        [PmxKey(1)] private bool _extractSubPartsAndGroupBaseParts;
+        [PmxKey(2)] private bool _mergeShellSubParts;
 
 
         // Constructor                                                                                                              
         public CCreateAndImportCompoundPart(string[] partNames)
-            : base("Create compound part")
+            : this(partNames, false)
+        {
+        }
+        public CCreateAndImportCompoundPart(string[] partNames, bool mergeShellSubParts)
+            : base(mergeShellSubParts ? "Create merged compound part" : "Create compound part")
         {
             _partNames = partNames;
+            _extractSubPartsAndGroupBaseParts = true;
+            _mergeShellSubParts = mergeShellSubParts;
         }
 
 
         // Methods                                                                                                                  
         public override bool Execute(Controller receiver)
         {
-            receiver.CreateAndImportCompoundPart(_partNames, out string compoundPartName, out string[] importedFileNames);
+            receiver.CreateAndImportCompoundPart(_partNames, _extractSubPartsAndGroupBaseParts, _mergeShellSubParts,
+                                                 out string compoundPartName, out string[] importedFileNames);
             return true;
         }
 
         public override void ToPython(PythonJournalWriter writer)
         {
-            writer.Statement(writer.Call("pmx.model.geometry.parts", "add_compound", PythonValueFormatter.List(_partNames)));
+            writer.Statement(writer.Call("pmx.model.geometry.parts",
+                                         _mergeShellSubParts ? "add_merged_compound" : "add_compound",
+                                         PythonValueFormatter.List(_partNames)));
             writer.CountEmittedCommand();
         }
         public override string GetCommandString()

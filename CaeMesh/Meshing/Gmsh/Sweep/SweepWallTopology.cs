@@ -573,8 +573,10 @@ namespace CaeMesh.Sweep
                 }
             }
             List<int> groupBlockIndices;
+            List<SweepWall> groupWalls;
             List<int[]> groups = GetLevelVertexGroups(walls, mergedSectionVertexIds, mergedSectionBlockIndices,
-                                                      edgeIdChainIndices.ContainsKey, out groupBlockIndices);
+                                                      edgeIdChainIndices.ContainsKey, out groupBlockIndices,
+                                                      out groupWalls);
             Func<int, int> getBlock = c => chainBlockIndices != null && c < chainBlockIndices.Count ? chainBlockIndices[c] : -1;
             // Every chain vertex is a position
             List<int> chainOfPosition = new List<int>();
@@ -614,6 +616,12 @@ namespace CaeMesh.Sweep
                                                             .Where(part => part.Select(position => chainOfPosition[position])
                                                                                .Distinct().Count() == part.Count)
                                                             .ToList();
+                // A side of a wall is a level of the family the wall runs along only: to a family sweeping another way
+                // it is any edge between two of its chains, as the arc of a rounded edge swept along the edge, which
+                // climbs from one level of a plate swept through its thickness to the next
+                HashSet<int> wallFamilies = GetWallFamilies(groupWalls[g], edgeIdChainIndices, familyParent);
+                if (wallFamilies.Count > 0)
+                    familyParts = familyParts.Where(part => wallFamilies.Contains(getFamily(part[0]))).ToList();
                 if (groupBlockIndices[g] >= 0)
                 {
                     Unite(level, familyParts.SelectMany(part => part).ToList());
@@ -643,6 +651,23 @@ namespace CaeMesh.Sweep
                 }
             }
             return pairs;
+        }
+        /// <summary>
+        /// The families of the chains running along the wall, empty for no wall or for a wall no chain runs along.
+        /// </summary>
+        private static HashSet<int> GetWallFamilies(SweepWall wall, Dictionary<int, List<int>> edgeIdChainIndices,
+                                                    int[] familyParent)
+        {
+            HashSet<int> families = new HashSet<int>();
+            if (wall == null) return families;
+            //
+            List<int> chainIndices;
+            foreach (var edgeId in wall.DirectionEdgeIds)
+            {
+                if (!edgeIdChainIndices.TryGetValue(edgeId, out chainIndices)) continue;
+                foreach (var c in chainIndices) families.Add(Find(familyParent, c));
+            }
+            return families;
         }
         /// <summary>
         /// The families of the chains: chains joined by a shared edge or by a wall they are the two sides of, as the
@@ -681,11 +706,12 @@ namespace CaeMesh.Sweep
         }
         /// <summary>
         /// The groups of vertices that lie on one level along the sweep, each with the block it is a level of, or -1 for
-        /// a level of every block.
+        /// a level of every block, and with the wall it is a side of, or null for a cross section face.
         /// </summary>
         private static List<int[]> GetLevelVertexGroups(List<SweepWall> walls, List<int[]> crossSectionVertexIds,
                                                         List<int> crossSectionBlockIndices, Func<int, bool> isChainEdge,
-                                                        out List<int> levelGroupBlockIndices)
+                                                        out List<int> levelGroupBlockIndices,
+                                                        out List<SweepWall> levelGroupWalls)
         {
             // The vertices that lie on one level: those of every cross-sweep side of a wall, and those of every
             // cross section face. A side is taken whole, not an edge at a time: a split carried across onto the
@@ -697,6 +723,7 @@ namespace CaeMesh.Sweep
             int[] vertexIds;
             List<int[]> levelVertexIds = new List<int[]>(crossSectionVertexIds);
             levelGroupBlockIndices = new List<int>(crossSectionBlockIndices);
+            levelGroupWalls = new List<SweepWall>(crossSectionVertexIds.Select(ids => (SweepWall)null));
             foreach (var wall in walls)
             {
                 foreach (var sideEdgeIds in new int[][] { wall.SourceEdgeIds, wall.TargetEdgeIds })
@@ -720,6 +747,7 @@ namespace CaeMesh.Sweep
                         if (run.Count() < 2) continue;
                         levelVertexIds.Add(run.Select(entry => entry.Key).ToArray());
                         levelGroupBlockIndices.Add(-1);
+                        levelGroupWalls.Add(wall);
                     }
                 }
                 // The two sides of a wall along the sweep run in step, so a vertex partway along one of them and
@@ -731,6 +759,7 @@ namespace CaeMesh.Sweep
                 {
                     levelVertexIds.Add(pair);
                     levelGroupBlockIndices.Add(-1);
+                    levelGroupWalls.Add(wall);
                 }
             }
             return levelVertexIds;

@@ -202,7 +202,7 @@ namespace PrePoMax.Forms
                 CoordinateSystem = new CoordinateSystem(GetCoordinateSystemName(),
                                                         _controller.Model.Properties.ModelSpace.IsTwoD());
                 //
-                CoordinateSystem.Color = _controller.Settings.Pre.ConstraintSymbolColor;
+                CoordinateSystem.Color = _controller.Settings.Color.ConstraintSymbolColor;
             }
             // Edit existing coordinate system
             else

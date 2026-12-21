@@ -329,10 +329,25 @@ namespace vtkn
         FinishViewChange();
     }
 
+    // The glyphs that keep their size on the screen take their size in the world from the zoom, so a fit from a
+    // far zoom, such as the one of an empty view, measured them much larger than they are drawn after it. The fit
+    // is repeated from the zoom it gave until the zoom settles, which takes one more fit
+    void View::ResetCameraToBounds()
+    {
+        double previousScale = -1;
+        for (int i = 0; i < 5; i++)
+        {
+            FitCameraToBounds();
+            double scale = Renderer->GetActiveCamera()->GetParallelScale();
+            if (previousScale > 0 && std::abs(scale - previousScale) <= 1E-3 * scale) break;
+            previousScale = scale;
+        }
+    }
+
     // Port of vtkControl.ResetCamera: the camera is reset to the base layer and to the overlay layer, and the
     // two framings are joined. The joining mixes world x and y with the screen axes; that is how it is in
     // vtkControl, and a port keeps it so that the two paths frame a view the same
-    void View::ResetCameraToBounds()
+    void View::FitCameraToBounds()
     {
         vtkCamera* camera = Renderer->GetActiveCamera();
         Renderer->ResetCamera();
